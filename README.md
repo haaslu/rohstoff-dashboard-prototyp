@@ -24,9 +24,20 @@ Prototyp eines Dashboards für Rohstoffpreise, Wechselkurse und News, als Vorber
 | Leder | Rinderhäute (IMF) | FRED `PHIDEUSDM` | monatlich |
 | Kaschmir, Seide, Leinen, Polyester-/Viskosefaser China | – | manuell erfasst | unregelmässig |
 | Wechselkurse | USD/CHF, USD/CNY, CNY/CHF | EZB via [Frankfurter API](https://frankfurter.dev) | täglich |
+| Kosten China | Konsumentenpreise China (Jahresteuerung, interpoliert) | IMF WEO DataMapper `PCPIPCH` | jährlich |
 | News | Stichwortsuche je Material | Google News RSS (nur Titel, Quelle, Datum, Link) | täglich |
 
 Seefracht ist bewusst nicht enthalten.
+
+## Funktionen
+
+- **Übersicht** mit Kacheln je Material und indexierten Wechselkursen.
+- **Zeitraumwahl** (6 M, 1 J, 3 J, 5 J, alles, frei) für alle Charts, wird im Browser gespeichert.
+- **Vergleich**: bis zu 8 Reihen indexiert (Beginn Zeitraum = 100).
+- **Teuerungsrechner** (Kostentreiber-Korb): Rohstoff, Energie (Brent), Teuerung China, Währung CNY/USD und Franken-Effekt, mit einstellbaren Kostenanteilen und Vergleich zur Forderung des Lieferanten.
+  Formel: Beitrag = Anteil × Veränderung; Währungseffekt = (Anteil Löhne × Teuerung + Anteil übrige CNY-Kosten) × (USD/CNY alt ÷ USD/CNY neu − 1); CHF = (1 + USD-Total) × (USD/CHF neu ÷ alt) − 1.
+- **PDF-Export** der aktuellen Ansicht über den Druckdialog des Browsers.
+- **Manuelle Erfassung** für Reihen ohne freie Datenquelle.
 
 ## Sicherheit
 
