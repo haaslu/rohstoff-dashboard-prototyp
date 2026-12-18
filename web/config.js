@@ -4,4 +4,6 @@ window.APP_CONFIG = {
   supabaseUrl: "https://licjjxujnnqkqaliggye.supabase.co",
   supabaseKey: "sb_publishable_GWmbFiNNh1lyvDmv9gw-_A_N-I3doa5",
   loginDomain: "rohstoff-prototyp.local",
+  // Logo: Datei unter web/assets/ ablegen (z. B. logo.svg). Fehlt sie, wird nur der Schriftzug gezeigt.
+  logoUrl: "assets/logo.svg",
 };

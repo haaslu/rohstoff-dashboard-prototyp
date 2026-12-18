@@ -13,6 +13,7 @@
 <body>
   <section id="login-view" class="login" hidden>
     <form id="login-form" class="card login-card">
+      <img class="logo logo-login" alt="Logo" />
       <h1>Rohstoff-Dashboard</h1>
       <p class="muted">Privater Prototyp, nur öffentliche Daten</p>
       <label>Benutzername<input id="login-user" autocomplete="username" required /></label>
@@ -24,11 +25,11 @@
 
   <div id="app-view" hidden>
     <header class="topbar">
-      <div class="brand">Rohstoff-Dashboard <span class="badge">Prototyp</span></div>
+      <div class="brand"><img class="logo" alt="Logo" /><span class="brand-text">Rohstoff-Dashboard</span><span class="badge">Prototyp</span></div>
       <div class="controls">
-        <label title="Referenzdatum, z. B. letzte Lieferantenverhandlung">Referenz
+        <label title="Referenzdatum, z. B. Datum der letzten Lieferantenverhandlung. Alle Angaben «seit Referenz» beziehen sich darauf.">Referenzdatum
           <input type="date" id="ref-date" /></label>
-        <label><input type="checkbox" id="chf-toggle" /> in CHF</label>
+        <label title="USD-Preise mit dem jeweiligen Tageskurs in CHF umrechnen"><input type="checkbox" id="chf-toggle" /> Preise in CHF</label>
         <button id="pw-btn" class="ghost">Passwort ändern</button>
         <button id="logout-btn" class="ghost">Abmelden</button>
       </div>

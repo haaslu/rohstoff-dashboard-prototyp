@@ -17,10 +17,51 @@
     materials: [], series: [], obs: {}, news: {}, view: "overview",
     refDate: localStorage.getItem("refDate") || isoMonthsAgo(12),
     chf: localStorage.getItem("chf") === "1",
+    range: JSON.parse(localStorage.getItem("range") || '{"preset":"3J"}'),
     charts: [],
   };
 
   function isoMonthsAgo(m) { const d = new Date(); d.setMonth(d.getMonth() - m); return d.toISOString().slice(0, 10); }
+  const today = () => new Date().toISOString().slice(0, 10);
+
+  // ---------- Zeitraum ----------
+  const PRESETS = [["6M", "6 Monate", 6], ["1J", "1 Jahr", 12], ["3J", "3 Jahre", 36], ["5J", "5 Jahre", 60], ["MAX", "Alles", null]];
+  function rangeBounds() {
+    const r = state.range;
+    if (r.preset === "CUSTOM" && r.from) return { from: r.from, to: r.to || today() };
+    const p = PRESETS.find((x) => x[0] === r.preset) || PRESETS[2];
+    return { from: p[2] ? isoMonthsAgo(p[2]) : "1900-01-01", to: today() };
+  }
+  function rangeLabel() {
+    const r = state.range;
+    if (r.preset === "CUSTOM") { const b = rangeBounds(); return `${fmtDate(b.from)} bis ${fmtDate(b.to)}`; }
+    return (PRESETS.find((x) => x[0] === r.preset) || PRESETS[2])[1];
+  }
+  function inRange(rows) { const b = rangeBounds(); return rows.filter((r) => r.d >= b.from && r.d <= b.to); }
+  function setRange(r) { state.range = r; localStorage.setItem("range", JSON.stringify(r)); render(); }
+
+  function rangeBarHtml() {
+    const r = state.range; const b = rangeBounds();
+    return `<div class="rangebar card" role="group" aria-label="Zeitraum wählen">
+      <span class="rangebar-label">Zeitraum</span>
+      <div class="seg">${PRESETS.map(([id, label]) =>
+        `<button type="button" data-preset="${id}" class="${r.preset === id ? "on" : ""}">${label}</button>`).join("")}</div>
+      <span class="rangebar-custom">
+        <label>Von <input type="date" id="rng-from" value="${b.from > "1900-01-01" ? b.from : ""}"></label>
+        <label>Bis <input type="date" id="rng-to" value="${b.to}"></label>
+      </span>
+    </div>`;
+  }
+  function bindRangeBar() {
+    document.querySelectorAll(".rangebar [data-preset]").forEach((btn) =>
+      btn.addEventListener("click", () => setRange({ preset: btn.dataset.preset })));
+    const upd = () => {
+      const from = $("#rng-from").value, to = $("#rng-to").value;
+      if (from && (!to || from < to)) setRange({ preset: "CUSTOM", from, to: to || today() });
+    };
+    $("#rng-from")?.addEventListener("change", upd);
+    $("#rng-to")?.addEventListener("change", upd);
+  }
 
   // ---------- Auth ----------
   async function init() {
@@ -103,8 +144,13 @@
     const last = rows[rows.length - 1];
     const dAgo = (m) => { const d = new Date(last.d); d.setMonth(d.getMonth() - m); return d.toISOString().slice(0, 10); };
     const ref = valueAt(rows, state.refDate);
+    const rr = inRange(rows);
+    const vals = rr.map((r) => r.v);
     return {
       last,
+      pRange: rr.length > 1 ? pct(rr[rr.length - 1].v, rr[0].v) : null,
+      min: vals.length ? Math.min(...vals) : null,
+      max: vals.length ? Math.max(...vals) : null,
       p3: pct(last.v, valueAt(rows, dAgo(3))?.v),
       p12: pct(last.v, valueAt(rows, dAgo(12))?.v),
       pRef: ref && ref.d !== last.d ? pct(last.v, ref.v) : null,
@@ -143,15 +189,17 @@
         <div class="sub">${esc(s.name)}${s.is_proxy ? '<span class="proxy">Proxy</span>' : ""}</div>
         ${st ? `<div class="value">${fmtNum(st.last.v, decimals(st.last.v))}</div>
           <div class="sub">${esc(unit)} · Stand ${fmtDate(st.last.d)}</div>
-          <div class="deltas"><span>3 M ${pctHtml(st.p3)}</span><span>12 M ${pctHtml(st.p12)}</span><span>seit Ref. ${pctHtml(st.pRef)}</span></div>
-          <div class="spark" id="spark-${esc(s.id)}"></div>`
+          <div class="deltas"><span title="Veränderung im gewählten Zeitraum">Zeitraum ${pctHtml(st.pRange)}</span><span title="Veränderung seit dem Referenzdatum oben rechts">seit Ref. ${pctHtml(st.pRef)}</span></div>
+          <div class="spark" id="spark-${esc(s.id)}"></div>
+          <div class="tile-cta">Details ansehen →</div>`
         : `<div class="sub">Noch keine Daten. Manuell erfassen.</div>`}
       </div>`;
     }).join("");
 
     $("#main").innerHTML = `
-      <h2>Marktlage</h2>
-      <p class="muted">Veränderungen bis zum letzten verfügbaren Wert. Referenzdatum: ${fmtDate(state.refDate)}.</p>
+      <div class="page-head"><div><h2>Marktlage</h2>
+      <p class="muted">Klicken Sie auf ein Material für Details und News. Zeitraum: ${esc(rangeLabel())} · Referenzdatum: ${fmtDate(state.refDate)}.</p></div></div>
+      ${rangeBarHtml()}
       <div class="tiles">${tiles}</div>
       <div class="card">
         <h3>Wechselkurse, indexiert (Referenzdatum = 100)</h3>
@@ -160,6 +208,7 @@
         <div id="fx-stats" class="stats"></div>
       </div>`;
 
+    bindRangeBar();
     document.querySelectorAll(".tile").forEach((t) => {
       const go = () => { state.view = t.dataset.mat; render(); };
       t.addEventListener("click", go);
@@ -171,8 +220,7 @@
       const el = document.getElementById(`spark-${s.id}`);
       if (!el) continue;
       const { rows } = displayRows(s);
-      const cut = isoMonthsAgo(36);
-      const data = rows.filter((r) => r.d >= cut).map((r) => [r.d, r.v]);
+      const data = inRange(rows).map((r) => [r.d, r.v]);
       const c = echarts.init(el, null, { renderer: "svg" });
       c.setOption({
         animation: false, grid: { left: 0, right: 0, top: 4, bottom: 4 },
@@ -186,13 +234,12 @@
 
   function renderFx() {
     const ids = [["fx_usd_chf", "USD/CHF", "--series-1"], ["fx_usd_cny", "USD/CNY", "--series-2"], ["fx_cny_chf", "CNY/CHF", "--series-3"]];
-    const cut = isoMonthsAgo(60);
     const series = []; const statHtml = [];
     for (const [id, name, color] of ids) {
       const rows = state.obs[id] || [];
       const base = valueAt(rows, state.refDate);
       if (!base) continue;
-      const data = rows.filter((r) => r.d >= cut).map((r) => [r.d, +(r.v / base.v * 100).toFixed(2)]);
+      const data = inRange(rows).map((r) => [r.d, +(r.v / base.v * 100).toFixed(2)]);
       const last = rows[rows.length - 1];
       const p = pct(last.v, base.v);
       statHtml.push(`<span><b>${name}</b> ${fmtNum(last.v, 4)} · seit Ref. ${p == null ? "–" : (p > 0 ? "+" : "") + fmtNum(p, 1) + " %"}</span>`);
@@ -216,6 +263,8 @@
   }
 
   function refMarkLine() {
+    const b = rangeBounds();
+    if (state.refDate < b.from || state.refDate > b.to) return undefined;
     return { symbol: "none", silent: true, label: { formatter: "Referenz", color: css("--text-secondary"), fontSize: 11 },
       lineStyle: { color: css("--ref"), type: "dashed", width: 1 }, data: [{ xAxis: state.refDate }] };
   }
@@ -237,8 +286,9 @@
     const list = state.series.filter((s) => s.material_id === id);
     const news = state.news[id] || [];
     $("#main").innerHTML = `
-      <h2>${esc(m.name)}</h2>
-      <p class="muted">${esc(m.data_note || "")}</p>
+      <div class="page-head"><button type="button" class="ghost back" id="back-btn">← Übersicht</button>
+      <div><h2>${esc(m.name)}</h2><p class="muted">${esc(m.data_note || "")}</p></div></div>
+      ${rangeBarHtml()}
       <div class="material">
         <div>${list.map(seriesCard).join("")}</div>
         <aside class="card news">
@@ -250,12 +300,13 @@
         </aside>
       </div>`;
 
+    bindRangeBar();
+    $("#back-btn").addEventListener("click", () => { state.view = "overview"; render(); });
     for (const s of list) {
       const { rows, unit } = displayRows(s);
       const el = document.getElementById(`chart-${s.id}`);
       if (el && rows.length) {
-        const cut = isoMonthsAgo(60);
-        const data = rows.filter((r) => r.d >= cut).map((r) => [r.d, r.v]);
+        const data = inRange(rows).map((r) => [r.d, r.v]);
         const c = echarts.init(el, null, { renderer: "svg" });
         c.setOption({
           ...baseOption(unit),
@@ -284,7 +335,9 @@
           ${s.note ? `<div class="series-meta">${esc(s.note)}</div>` : ""}</div>
       </div>
       ${st ? `<div class="stats"><span>Letzter Wert <b>${fmtNum(st.last.v, decimals(st.last.v))}</b> (${fmtDate(st.last.d)})</span>
-        <span>3 M ${pctHtml(st.p3)}</span><span>12 M ${pctHtml(st.p12)}</span><span>seit Referenz ${pctHtml(st.pRef)}</span></div>
+        <span title="Erster bis letzter Wert im gewählten Zeitraum">Im Zeitraum ${pctHtml(st.pRange)}</span>
+        <span>Spanne ${fmtNum(st.min, decimals(st.min ?? 0))} – ${fmtNum(st.max, decimals(st.max ?? 0))}</span>
+        <span>12 M ${pctHtml(st.p12)}</span><span title="Seit dem Referenzdatum oben rechts">seit Referenz ${pctHtml(st.pRef)}</span></div>
         <div class="chart" id="chart-${esc(s.id)}" role="img" aria-label="Verlauf ${esc(s.name)}"></div>` : '<div class="empty">Noch keine Werte.</div>'}
       ${rows.length ? `<details><summary>Tabelle (letzte 12 Werte)</summary>
         <table class="data"><thead><tr><th>Datum</th><th>Wert</th>${s.kind === "manual" ? "<th>Kommentar / Quelle</th><th></th>" : ""}</tr></thead><tbody>
@@ -318,6 +371,15 @@
   }
 
   function alertMsg(msg) { $("#last-run").textContent = ` · Fehler: ${msg}`; }
+
+  function applyBranding() {
+    document.querySelectorAll("img.logo").forEach((img) => {
+      if (!cfg.logoUrl) { img.remove(); return; }
+      img.src = cfg.logoUrl;
+      img.addEventListener("error", () => img.remove());
+    });
+  }
+  applyBranding();
 
   async function showApp() {
     $("#login-view").hidden = true; $("#app-view").hidden = false;
