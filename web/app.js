@@ -40,9 +40,9 @@
   function inRange(rows) { const b = rangeBounds(); return rows.filter((r) => r.d >= b.from && r.d <= b.to); }
   function setRange(r) { state.range = r; localStorage.setItem("range", JSON.stringify(r)); render(); }
 
-  function rangeBarHtml() {
+  function rangeBarHtml(opts = { ref: true, chf: true }) {
     const r = state.range; const b = rangeBounds();
-    return `<div class="rangebar card" role="group" aria-label="Zeitraum wählen">
+    return `<div class="rangebar card" role="group" aria-label="Ansicht einstellen">
       <span class="rangebar-label">Zeitraum</span>
       <div class="seg">${PRESETS.map(([id, label]) =>
         `<button type="button" data-preset="${id}" class="${r.preset === id ? "on" : ""}">${label}</button>`).join("")}</div>
@@ -50,6 +50,10 @@
         <label>Von <input type="date" id="rng-from" value="${b.from > "1900-01-01" ? b.from : ""}"></label>
         <label>Bis <input type="date" id="rng-to" value="${b.to}"></label>
       </span>
+      ${opts.ref ? `<span class="rb-sep"></span>
+      <label class="rb-item" title="z. B. Datum der letzten Lieferantenverhandlung. Alle Angaben «seit Referenz» beziehen sich darauf.">Referenzdatum
+        <input type="date" id="ref-date" value="${esc(state.refDate)}"></label>` : ""}
+      ${opts.chf ? `<label class="rb-item rb-check" title="USD-Preise mit dem jeweiligen Tageskurs in CHF umrechnen"><input type="checkbox" id="chf-toggle" ${state.chf ? "checked" : ""}> Preise in CHF</label>` : ""}
     </div>`;
   }
   function bindRangeBar() {
@@ -61,6 +65,13 @@
     };
     $("#rng-from")?.addEventListener("change", upd);
     $("#rng-to")?.addEventListener("change", upd);
+    $("#ref-date")?.addEventListener("change", (e) => {
+      if (!e.target.value) return;
+      state.refDate = e.target.value; localStorage.setItem("refDate", state.refDate); render();
+    });
+    $("#chf-toggle")?.addEventListener("change", (e) => {
+      state.chf = e.target.checked; localStorage.setItem("chf", state.chf ? "1" : "0"); render();
+    });
   }
 
   // ---------- Auth ----------
@@ -82,7 +93,12 @@
     await showApp();
   });
   $("#logout-btn").addEventListener("click", () => sb.auth.signOut());
-  $("#pw-btn").addEventListener("click", () => { $("#pw-msg").textContent = ""; $("#pw-dialog").showModal(); });
+  $("#pw-btn").addEventListener("click", () => { closeMenus(); $("#pw-msg").textContent = ""; $("#pw-dialog").showModal(); });
+  function closeMenus() { document.querySelectorAll(".menu-list").forEach((m) => { m.hidden = true; }); document.querySelectorAll("[aria-expanded]").forEach((b) => b.setAttribute("aria-expanded", "false")); }
+  function toggleMenu(btn, list) { const open = list.hidden; closeMenus(); list.hidden = !open; btn.setAttribute("aria-expanded", String(open)); }
+  $("#user-btn").addEventListener("click", (e) => { e.stopPropagation(); toggleMenu($("#user-btn"), $("#user-menu")); });
+  document.addEventListener("click", (e) => { if (!e.target.closest(".menu")) closeMenus(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus(); });
   $("#pw-cancel").addEventListener("click", () => $("#pw-dialog").close());
   $("#pw-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -161,10 +177,23 @@
   function disposeCharts() { state.charts.forEach((c) => c.dispose()); state.charts = []; }
 
   function renderNav() {
-    const items = [["overview", "Übersicht"], ["vergleich", "Vergleich"], ["rechner", "Teuerungsrechner"], ...state.materials.map((m) => [m.id, m.name])];
-    $("#nav").innerHTML = items.map(([id, name]) =>
-      `<button data-view="${esc(id)}" class="${state.view === id ? "active" : ""}">${esc(name)}</button>`).join("");
-    $("#nav").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { state.view = b.dataset.view; render(); }));
+    const rohstoffe = state.materials.filter((m) => m.id !== "waehrung");
+    const isMat = rohstoffe.some((m) => m.id === state.view);
+    const curMat = rohstoffe.find((m) => m.id === state.view);
+    const tab = (id, label) => `<button data-view="${esc(id)}" class="${state.view === id ? "active" : ""}">${esc(label)}</button>`;
+    $("#nav").innerHTML = `
+      ${tab("overview", "Übersicht")}
+      <div class="menu">
+        <button id="mat-btn" class="${isMat ? "active" : ""}" aria-haspopup="true" aria-expanded="false">${esc(curMat ? `Rohstoffe: ${curMat.name}` : "Rohstoffe")} ▾</button>
+        <div class="menu-list" id="mat-menu" hidden>
+          ${rohstoffe.map((m) => `<button data-view="${esc(m.id)}" class="${state.view === m.id ? "active" : ""}">${esc(m.name)}</button>`).join("")}
+        </div>
+      </div>
+      ${tab("waehrung", "Wechselkurse")}
+      ${tab("vergleich", "Vergleich")}
+      ${tab("rechner", "Teuerungsrechner")}`;
+    $("#nav").querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => { closeMenus(); state.view = b.dataset.view; render(); }));
+    $("#mat-btn").addEventListener("click", (e) => { e.stopPropagation(); toggleMenu($("#mat-btn"), $("#mat-menu")); });
   }
 
   function render() {
@@ -412,7 +441,7 @@
     $("#main").innerHTML = `
       <div class="page-head"><div><h2>Vergleich</h2>
       <p class="muted">Mehrere Reihen auf einer gemeinsamen Basis: erster Wert im Zeitraum = 100. Bis zu 8 Reihen gleichzeitig.</p></div></div>
-      ${rangeBarHtml()}
+      ${rangeBarHtml({ ref: false, chf: true })}
       <div class="material">
         <div class="card"><div id="cmp-chart" class="chart chart-lg"></div><div id="cmp-stats" class="stats"></div></div>
         <aside class="card no-print"><h3>Reihen wählen</h3>
@@ -509,11 +538,11 @@
     $("#main").innerHTML = `
       <div class="page-head"><div><h2>Teuerungsrechner</h2>
       <p class="muted">Wählen Sie Rohstoff und Zeitraum. Das Diagramm zeigt, wie stark die Kosten eines Herstellers in China gestiegen sind und woher die Erhöhung kommt.</p></div></div>
-      <div class="card calc-pick no-print">
+      <div class="card calc-pick no-print" id="calc-pick">
         <span class="rangebar-label">Rohstoff</span>
         <div class="chips">${mats.map((x) => `<button type="button" class="chip ${x.s.id === cs.sid ? "on" : ""}" data-sid="${esc(x.s.id)}">${esc(x.m.name)}</button>`).join("")}</div>
       </div>
-      ${rangeBarHtml()}
+      ${rangeBarHtml({ ref: false, chf: false })}
       ${!res ? '<div class="empty">Für diesen Zeitraum fehlen Daten.</div>' : `
       <div class="card">
         <div class="calc-hero">
@@ -527,6 +556,7 @@
             <div class="series-meta">${demand - res.usd > 0.0005 ? `<span class="up">${pp(demand - res.usd)} %-Punkte nicht erklärt</span>` : `<span class="down">durch Kosten gedeckt</span>`}</div></div>` : ""}
         </div>
         <div id="calc-chart" class="chart calc-chart"></div>
+        <p class="series-meta calc-hint">Die Total-Balken sind aus den farbigen Komponenten darüber zusammengesetzt; der schwarze Strich markiert die Summe. Werte unter null (Entlastung) zeigen nach links.</p>
         <ul class="why">${res.parts.map((p) => `<li><b>${esc(lbl[p.key])} ${pp(p.contrib)} %</b> · ${esc(why[p.key])}</li>`).join("")}
           <li><b>Franken-Effekt ${pp(res.chfEffect)} %</b> · Der Dollar ${res.CH.b.v >= res.CH.a.v ? "stieg" : "sank"} gegenüber dem Franken um ${fmtNum(Math.abs(res.CH.b.v / res.CH.a.v - 1) * 100, 1)} %.</li></ul>
       </div>`}
@@ -575,28 +605,50 @@
     $("#calc-reset").addEventListener("click", () => { const sv = JSON.parse(localStorage.getItem("calc") || "{}"); sv.w = { ...DEFAULT_W }; saveCalc(sv); state.calcOpen = true; render(); });
 
     if (res) {
-      // Balken je Komponente, darunter die Summen
-      const rows = [
-        ...res.parts.map((p) => ({ name: lbl[p.key], v: p.contrib, kind: p.contrib >= 0 ? "up" : "down" })),
-        { name: "Total in USD", v: res.usd, kind: "total" },
-        { name: "Franken-Effekt", v: res.chfEffect, kind: res.chfEffect >= 0 ? "up" : "down" },
-        { name: "Total in CHF", v: res.chf, kind: "total" },
-      ].reverse();
-      const colors = { up: css("--up"), down: css("--down"), total: css("--accent") };
+      // Komponenten als eigene Balken; die Total-Balken sind aus denselben farbigen Teilen gestapelt
+      const cats = [...res.parts.map((p) => lbl[p.key]), "Total in USD", "Franken-Effekt", "Total in CHF"];
+      const nCat = cats.length, iUSD = 4, iFX = 5, iCHF = 6;
+      const comp = [css("--series-1"), css("--series-2"), css("--series-3"), css("--series-4")];
+      const fxCol = css("--series-7"), usdCol = css("--text-secondary");
+      const arr = (pairs) => { const a = Array(nCat).fill("-"); for (const [k, v] of pairs) a[k] = +(v * 100).toFixed(4); return a; };
+      const valLabel = (pos) => ({ show: true, position: pos, color: css("--text-primary"), fontWeight: 600,
+        formatter: (p) => [iUSD, iCHF].includes(p.dataIndex) ? "" : `${pp(p.value / 100)} %` });
+      const series = res.parts.map((p, k) => ({
+        name: lbl[p.key], type: "bar", stack: "s", barWidth: "55%",
+        data: arr([[k, p.contrib], [iUSD, p.contrib]]),
+        itemStyle: { color: comp[k], borderColor: css("--surface-1"), borderWidth: 1 },
+        label: valLabel(p.contrib >= 0 ? "right" : "left"),
+      }));
+      series.push({ name: "Total in USD", type: "bar", stack: "s", data: arr([[iCHF, res.usd]]),
+        itemStyle: { color: usdCol, borderColor: css("--surface-1"), borderWidth: 1 }, label: { show: false } });
+      series.push({ name: "Franken-Effekt", type: "bar", stack: "s", data: arr([[iFX, res.chfEffect], [iCHF, res.chfEffect]]),
+        itemStyle: { color: fxCol, borderColor: css("--surface-1"), borderWidth: 1 }, label: valLabel(res.chfEffect >= 0 ? "right" : "left") });
+      // Netto-Summe: schwarzer Strich an der Summe, Wert rechts neben dem Balken
+      const posExt = (vals) => vals.filter((v) => v > 0).reduce((a, v) => a + v, 0);
+      const extUSD = posExt(res.parts.map((p) => p.contrib));
+      const extCHF = posExt([res.usd, res.chfEffect]);
+      series.push({ name: "Summe", type: "scatter", symbol: "rect", symbolSize: [4, 34], z: 10, silent: true,
+        data: [[+(res.usd * 100).toFixed(4), iUSD], [+(res.chf * 100).toFixed(4), iCHF]], itemStyle: { color: css("--accent") } });
+      series.push({ name: "Summenwert", type: "scatter", symbolSize: 0, silent: true,
+        data: [[+(extUSD * 100).toFixed(4), iUSD, res.usd], [+(extCHF * 100).toFixed(4), iCHF, res.chf]],
+        label: { show: true, position: "right", distance: 10, color: css("--text-primary"), fontWeight: 700, fontSize: 13,
+          formatter: (p) => `= ${pp(p.value[2])} %` } });
       const c = echarts.init($("#calc-chart"), null, { renderer: "svg" });
       c.setOption({
         animation: false, textStyle: { fontFamily: "system-ui, sans-serif" },
-        grid: { left: 190, right: 80, top: 8, bottom: 24 },
-        tooltip: { trigger: "item", formatter: (p) => `${esc(p.name)}: ${pp(p.value / 100)} %` },
+        grid: { left: 190, right: 90, top: 8, bottom: 24 },
+        tooltip: { trigger: "axis", axisPointer: { type: "shadow" },
+          formatter: (ps) => { const i = ps[0].dataIndex;
+            const lines = ps.filter((x) => x.seriesType === "bar" && x.value !== "-" && x.value != null)
+              .map((x) => `${x.marker}${esc(x.seriesName)}: ${pp(x.value / 100)} %`);
+            const tot = i === iUSD ? res.usd : i === iCHF ? res.chf : null;
+            return `<b>${esc(cats[i])}</b><br>${lines.join("<br>")}${tot != null ? `<br><b>= ${pp(tot)} %</b>` : ""}`; } },
         xAxis: { type: "value", axisLabel: { color: css("--text-secondary"), formatter: (v) => `${v} %` }, splitLine: { lineStyle: { color: css("--grid") } } },
-        yAxis: { type: "category", data: rows.map((r) => r.name), axisTick: { show: false }, axisLine: { lineStyle: { color: css("--border") } },
-          axisLabel: { color: css("--text-primary"), fontSize: 13, formatter: (v) => v.startsWith("Total") ? `{b|${v}}` : v, rich: { b: { fontWeight: 700, color: css("--text-primary"), fontSize: 13 } } } },
-        series: [{ type: "bar", barWidth: "55%",
-          data: rows.map((r) => ({ name: r.name, value: +(r.v * 100).toFixed(2), itemStyle: { color: colors[r.kind], borderRadius: 2 } })),
-          label: { show: true, position: "right", color: css("--text-primary"), fontWeight: 600, formatter: (p) => `${pp(p.value / 100)} %` },
-          markLine: demand != null ? { symbol: "none", silent: true, data: [{ xAxis: +(demand * 100).toFixed(2) }],
-            lineStyle: { color: css("--text-primary"), type: "dashed" }, label: { formatter: "Forderung", position: "end", color: css("--text-primary") } } : undefined,
-        }],
+        yAxis: { type: "category", data: cats, inverse: true, axisTick: { show: false }, axisLine: { lineStyle: { color: css("--border") } },
+          axisLabel: { color: css("--text-primary"), fontSize: 13, formatter: (v) => v.startsWith("Total") ? `{b|${v}}` : v,
+            rich: { b: { fontWeight: 700, color: css("--text-primary"), fontSize: 13 } } } },
+        series: [...series, ...(demand != null ? [{ type: "line", data: [], markLine: { symbol: "none", silent: true, data: [{ xAxis: +(demand * 100).toFixed(2) }],
+          lineStyle: { color: css("--text-primary"), type: "dashed" }, label: { formatter: "Forderung", position: "end", color: css("--text-primary") } } }] : [])],
       });
       state.charts.push(c);
     }
@@ -613,20 +665,14 @@
 
   async function showApp() {
     $("#login-view").hidden = true; $("#app-view").hidden = false;
-    $("#ref-date").value = state.refDate;
-    $("#chf-toggle").checked = state.chf;
+    const { data: ses } = await sb.auth.getSession();
+    const email = ses?.session?.user?.email || "";
+    $("#user-name").textContent = email ? email.split("@")[0] : "Konto";
     $("#main").innerHTML = '<p class="muted">Daten werden geladen …</p>';
     try { await loadData(); render(); }
     catch (err) { $("#main").innerHTML = `<div class="empty">Daten konnten nicht geladen werden: ${esc(err.message)}</div>`; }
   }
 
-  $("#ref-date").addEventListener("change", (e) => {
-    if (!e.target.value) return;
-    state.refDate = e.target.value; localStorage.setItem("refDate", state.refDate); render();
-  });
-  $("#chf-toggle").addEventListener("change", (e) => {
-    state.chf = e.target.checked; localStorage.setItem("chf", state.chf ? "1" : "0"); render();
-  });
   window.addEventListener("resize", () => state.charts.forEach((c) => c.resize()));
 
   init();

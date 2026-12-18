@@ -200,3 +200,28 @@ h2 { font-size: 26px; }
 .four { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 @media (max-width: 700px) { .three, .four { grid-template-columns: 1fr 1fr; } }
 .calc-form { gap: 12px; }
+
+/* Kopfzeile v3: eine Zeile – Marke | Navigation | Aktionen */
+.topbar { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 24px; padding: 0 24px; min-height: 64px; position: sticky; top: 0; z-index: 20; }
+.topbar .nav { background: transparent; border: none; padding: 0; display: flex; gap: 2px; align-items: stretch; overflow: visible; height: 64px; }
+.topbar .nav > button, .topbar .nav .menu > button { height: 64px; padding: 0 14px; border-bottom: 2px solid transparent; border-radius: 0; }
+.topbar .nav .active { color: #fff; border-bottom-color: #fff; }
+.actions { display: flex; gap: 10px; align-items: center; }
+.menu { position: relative; display: flex; }
+.menu-list { position: absolute; top: calc(100% + 1px); left: 0; min-width: 220px; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0,0,0,.15); padding: 6px 0; z-index: 30; display: flex; flex-direction: column; }
+.menu-list[hidden] { display: none !important; }
+.menu-right { left: auto; right: 0; top: calc(100% + 8px); }
+.menu-list button { background: transparent; color: var(--text-primary); border: none; border-radius: 0; text-align: left; padding: 9px 16px; text-transform: none; letter-spacing: .01em; font-size: 14px; height: auto !important; }
+.menu-list button:hover, .menu-list button.active { background: var(--surface-0); }
+.menu-list button.active { font-weight: 600; }
+@media (max-width: 1100px) {
+  .topbar { grid-template-columns: 1fr auto; padding-top: 8px; }
+  .topbar .nav { grid-column: 1 / -1; order: 3; height: 48px; overflow-x: auto; }
+  .topbar .nav > button, .topbar .nav .menu > button { height: 48px; }
+  .brand .badge { display: none; }
+}
+
+/* Einstellungsleiste: Zeitraum | Referenzdatum | CHF */
+.rb-sep { width: 1px; align-self: stretch; background: var(--border); }
+.rb-item { flex-direction: row; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
+.rb-check { color: var(--text-primary); cursor: pointer; }

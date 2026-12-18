@@ -26,16 +26,18 @@
   <div id="app-view" hidden>
     <header class="topbar">
       <div class="brand"><img class="logo" alt="Logo" /><span class="brand-text">Rohstoff-Dashboard</span><span class="badge">Prototyp</span></div>
-      <div class="controls">
-        <label title="Referenzdatum, z. B. Datum der letzten Lieferantenverhandlung. Alle Angaben «seit Referenz» beziehen sich darauf.">Referenzdatum
-          <input type="date" id="ref-date" /></label>
-        <label title="USD-Preise mit dem jeweiligen Tageskurs in CHF umrechnen"><input type="checkbox" id="chf-toggle" /> Preise in CHF</label>
+      <nav id="nav" class="nav" aria-label="Hauptnavigation"></nav>
+      <div class="actions">
         <button id="pdf-btn" class="ghost" title="Aktuelle Ansicht als PDF speichern oder drucken">PDF</button>
-        <button id="pw-btn" class="ghost">Passwort ändern</button>
-        <button id="logout-btn" class="ghost">Abmelden</button>
+        <div class="menu">
+          <button id="user-btn" class="ghost" aria-haspopup="true" aria-expanded="false"><span id="user-name">Konto</span> ▾</button>
+          <div class="menu-list menu-right" id="user-menu" hidden>
+            <button id="pw-btn" type="button">Passwort ändern</button>
+            <button id="logout-btn" type="button">Abmelden</button>
+          </div>
+        </div>
       </div>
     </header>
-    <nav id="nav" class="nav"></nav>
     <main id="main"></main>
     <footer class="footer muted">
       Marktindizes sind keine PKZ-Einkaufspreise. Sie wirken verzögert und gedämpft auf Fertigwarenpreise.
