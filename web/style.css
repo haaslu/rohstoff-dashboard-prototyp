@@ -232,3 +232,15 @@ h2 { font-size: 26px; }
 .calc-hero-side .infobox { position: absolute; z-index: 15; max-width: 460px; box-shadow: 0 8px 24px rgba(0,0,0,.12); background: var(--surface-1); }
 .calc-hero-side { position: relative; }
 @media print { .info-btn, .infobox { display: none !important; } }
+
+/* Dropdown: Kontrast beim Überfahren */
+.topbar .menu-list button, .topbar .menu-list button:hover, .topbar .menu-list button.active { color: var(--text-primary); }
+.topbar .menu-list button:hover { background: #ececea; }
+
+/* PKZ-Farben im Teuerungsrechner: Schwarz, Grau, Sand, Camel */
+:root { --calc-1: #111111; --calc-2: #5c5c5c; --calc-3: #9a9183; --calc-4: #cfc5b4; --calc-fx: #a5814f; --calc-usd: #3a3a3a; }
+@media (prefers-color-scheme: dark) { :root { --calc-1: #f2f2f2; --calc-2: #b5b5b5; --calc-3: #9a9183; --calc-4: #6b6458; --calc-fx: #c49a5f; --calc-usd: #cfcfcf; } }
+.why li { display: block; }
+.why .sw { display: inline-block; width: 10px; height: 10px; margin-right: 8px; vertical-align: -1px; border-radius: 1px; }
+.chip.on { background: #111; border-color: #111; color: #fff; }
+.kpi-xl, .calc-hero .kpi { color: var(--text-primary); }

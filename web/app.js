@@ -572,18 +572,18 @@
       <div class="card">
         <div class="calc-hero">
           <div><div class="series-meta">Kostenanstieg ${esc(matName)} · ${fmtDate(cs.from > "1900-01-01" ? cs.from : res.parts[0].ind.a.d)} bis ${fmtDate(cs.to)}</div>
-            <div class="kpi-xl ${res.usd > 0 ? "up" : "down"}">${pp(res.usd)} %</div>
+            <div class="kpi-xl">${pp(res.usd)} %</div>
             <div class="series-meta">in USD, so wie der Hersteller verrechnet${price ? ` · ≈ USD ${fmtNum(price * res.usd, 2)} pro Stück` : ""}</div></div>
           <div class="calc-hero-side"><div class="series-meta">Für PKZ in Franken ${infoBtn("chf2")}</div>${infoBox("chf2", res ? info.chf : "")}
-            <div class="kpi ${res.chf > 0 ? "up" : "down"}">${pp(res.chf)} %</div>
+            <div class="kpi">${pp(res.chf)} %</div>
             <div class="series-meta">inkl. Dollarkurs ${pp(res.CH.b.v / res.CH.a.v - 1)} %</div></div>
           ${demand != null ? `<div class="calc-hero-side"><div class="series-meta">Forderung Lieferant</div><div class="kpi">${pp(demand)} %</div>
             <div class="series-meta">${demand - res.usd > 0.0005 ? `<span class="up">${pp(demand - res.usd)} %-Punkte nicht erklärt</span>` : `<span class="down">durch Kosten gedeckt</span>`}</div></div>` : ""}
         </div>
         <div id="calc-chart" class="chart calc-chart"></div>
-        <p class="series-meta calc-hint">Die Total-Balken sind aus den farbigen Komponenten darüber zusammengesetzt; der schwarze Strich markiert die Summe. Werte unter null (Entlastung) zeigen nach links.</p>
-        <ul class="why">${res.parts.map((p) => `<li><b>${esc(lbl[p.key])} ${pp(p.contrib)} %</b> · ${esc(why[p.key])} ${infoBtn(p.key)}${infoBox(p.key, info[p.key])}</li>`).join("")}
-          <li><b>Franken-Effekt ${pp(res.chfEffect)} %</b> · Der Dollar ${res.CH.b.v >= res.CH.a.v ? "stieg" : "sank"} gegenüber dem Franken um ${fmtNum(Math.abs(res.CH.b.v / res.CH.a.v - 1) * 100, 1)} %. ${infoBtn("chf")}${infoBox("chf", info.chf)}</li></ul>
+        <p class="series-meta calc-hint">Die Total-Balken setzen sich aus den Komponenten darüber zusammen (gleiche Farben); der schwarze Strich markiert die Summe. Werte unter null (Entlastung) zeigen nach links.</p>
+        <ul class="why">${res.parts.map((p) => `<li><span class="sw" style="background:${css(`--calc-${["rohstoff","energie","lohn","fx"].indexOf(p.key) + 1}`)}"></span><b>${esc(lbl[p.key])} ${pp(p.contrib)} %</b> · ${esc(why[p.key])} ${infoBtn(p.key)}${infoBox(p.key, info[p.key])}</li>`).join("")}
+          <li><span class="sw" style="background:${css("--calc-fx")}"></span><b>Franken-Effekt ${pp(res.chfEffect)} %</b> · Der Dollar ${res.CH.b.v >= res.CH.a.v ? "stieg" : "sank"} gegenüber dem Franken um ${fmtNum(Math.abs(res.CH.b.v / res.CH.a.v - 1) * 100, 1)} %. ${infoBtn("chf")}${infoBox("chf", info.chf)}</li></ul>
       </div>`}
       <details class="card calc-more no-print">
         <summary>Erweiterte Einstellungen (optional): Preis, Forderung, Kostenanteile</summary>
@@ -634,27 +634,25 @@
       // Komponenten als eigene Balken; die Total-Balken sind aus denselben farbigen Teilen gestapelt
       const cats = [...res.parts.map((p) => lbl[p.key]), "Total in USD", "Franken-Effekt", "Total in CHF"];
       const nCat = cats.length, iUSD = 4, iFX = 5, iCHF = 6;
-      const comp = [css("--series-1"), css("--series-2"), css("--series-3"), css("--series-4")];
-      const fxCol = css("--series-7"), usdCol = css("--text-secondary");
+      const comp = [css("--calc-1"), css("--calc-2"), css("--calc-3"), css("--calc-4")];
+      const fxCol = css("--calc-fx");
       const arr = (pairs) => { const a = Array(nCat).fill("-"); for (const [k, v] of pairs) a[k] = +(v * 100).toFixed(4); return a; };
       const valLabel = (pos) => ({ show: true, position: pos, color: css("--text-primary"), fontWeight: 600,
         formatter: (p) => [iUSD, iCHF].includes(p.dataIndex) ? "" : `${pp(p.value / 100)} %` });
       const series = res.parts.map((p, k) => ({
         name: lbl[p.key], type: "bar", stack: "s", barWidth: "55%",
-        data: arr([[k, p.contrib], [iUSD, p.contrib]]),
+        data: arr([[k, p.contrib], [iUSD, p.contrib], [iCHF, p.contrib]]),
         itemStyle: { color: comp[k], borderColor: css("--surface-1"), borderWidth: 1 },
         label: valLabel(p.contrib >= 0 ? "right" : "left"),
       }));
-      series.push({ name: "Total in USD", type: "bar", stack: "s", data: arr([[iCHF, res.usd]]),
-        itemStyle: { color: usdCol, borderColor: css("--surface-1"), borderWidth: 1 }, label: { show: false } });
       series.push({ name: "Franken-Effekt", type: "bar", stack: "s", data: arr([[iFX, res.chfEffect], [iCHF, res.chfEffect]]),
         itemStyle: { color: fxCol, borderColor: css("--surface-1"), borderWidth: 1 }, label: valLabel(res.chfEffect >= 0 ? "right" : "left") });
       // Netto-Summe: schwarzer Strich an der Summe, Wert rechts neben dem Balken
       const posExt = (vals) => vals.filter((v) => v > 0).reduce((a, v) => a + v, 0);
       const extUSD = posExt(res.parts.map((p) => p.contrib));
-      const extCHF = posExt([res.usd, res.chfEffect]);
-      series.push({ name: "Summe", type: "scatter", symbol: "rect", symbolSize: [4, 34], z: 10, silent: true,
-        data: [[+(res.usd * 100).toFixed(4), iUSD], [+(res.chf * 100).toFixed(4), iCHF]], itemStyle: { color: css("--accent") } });
+      const extCHF = posExt([...res.parts.map((p) => p.contrib), res.chfEffect]);
+      series.push({ name: "Summe", type: "scatter", symbol: "rect", symbolSize: [3, 46], z: 10, silent: true,
+        data: [[+(res.usd * 100).toFixed(4), iUSD], [+(res.chf * 100).toFixed(4), iCHF]], itemStyle: { color: css("--accent"), borderColor: css("--surface-1"), borderWidth: 1.5 } });
       series.push({ name: "Summenwert", type: "scatter", symbolSize: 0, silent: true,
         data: [[+(extUSD * 100).toFixed(4), iUSD, res.usd], [+(extCHF * 100).toFixed(4), iCHF, res.chf]],
         label: { show: true, position: "right", distance: 10, color: css("--text-primary"), fontWeight: 700, fontSize: 13,
