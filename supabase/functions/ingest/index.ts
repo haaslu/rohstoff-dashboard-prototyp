@@ -1,5 +1,5 @@
 // Täglicher Datenabruf für das Rohstoff-Dashboard (Prototyp).
-// Jobs: fx (EZB via Frankfurter), fred (IMF/BLS-Reihen via FRED), news (Google News RSS).
+// Jobs: fx (EZB via Frankfurter), fred (IMF/BLS-Reihen via FRED), imf (Teuerung China, IMF WEO), news (Google News RSS).
 // Aufruf: POST /functions/v1/ingest?jobs=fx,fred,news  mit Header x-ingest-secret.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -75,6 +75,31 @@ async function jobFred() {
   return n;
 }
 
+// ---------- IMF WEO: Teuerung (Jahreswerte, monatlich interpoliert) ----------
+// Konsumentenpreis-Teuerung in % p.a. (PCPIPCH). Jahre ab dem laufenden Jahr sind IMF-Schätzungen.
+async function jobImf() {
+  const map: Record<string, string> = { cn_cpi_imf: "CHN" };
+  const txt = await getText("https://www.imf.org/external/datamapper/api/v1/PCPIPCH/CHN");
+  const vals = (JSON.parse(txt).values?.PCPIPCH ?? {}) as Record<string, Record<string, number>>;
+  const rows: Obs[] = [];
+  const nowYear = new Date().getUTCFullYear();
+  for (const [sid, iso] of Object.entries(map)) {
+    const byYear = vals[iso];
+    if (!byYear) throw new Error(`IMF: keine Daten für ${iso}`);
+    let idx = 100; // Index 01.01.2019 = 100
+    for (let y = 2019; y <= nowYear; y++) {
+      const r = byYear[String(y)];
+      if (r == null) break;
+      for (let m = 0; m < 12; m++) {
+        const v = idx * Math.pow(1 + r / 100, m / 12);
+        rows.push({ series_id: sid, obs_date: `${y}-${String(m + 1).padStart(2, "0")}-01`, value: +v.toFixed(4) });
+      }
+      idx = idx * (1 + r / 100);
+    }
+  }
+  return await upsertObs(rows);
+}
+
 // ---------- News ----------
 function decode(s: string) {
   return s
@@ -129,7 +154,7 @@ async function jobNews() {
   return n;
 }
 
-const JOBS: Record<string, () => Promise<number>> = { fx: jobFx, fred: jobFred, news: jobNews };
+const JOBS: Record<string, () => Promise<number>> = { fx: jobFx, fred: jobFred, imf: jobImf, news: jobNews };
 
 Deno.serve(async (req) => {
   // Das Secret liegt im Supabase Vault (Name: ingest_secret), nicht im Code.
@@ -139,7 +164,7 @@ Deno.serve(async (req) => {
     return new Response("forbidden", { status: 403 });
   }
   const url = new URL(req.url);
-  const wanted = (url.searchParams.get("jobs") ?? "fx,fred,news").split(",");
+  const wanted = (url.searchParams.get("jobs") ?? "fx,fred,imf,news").split(",");
   const result: Record<string, unknown> = {};
   for (const j of wanted) {
     const fn = JOBS[j.trim()];

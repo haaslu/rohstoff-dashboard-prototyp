@@ -161,7 +161,7 @@
   function disposeCharts() { state.charts.forEach((c) => c.dispose()); state.charts = []; }
 
   function renderNav() {
-    const items = [["overview", "Übersicht"], ...state.materials.map((m) => [m.id, m.name])];
+    const items = [["overview", "Übersicht"], ["vergleich", "Vergleich"], ["rechner", "Teuerungsrechner"], ...state.materials.map((m) => [m.id, m.name])];
     $("#nav").innerHTML = items.map(([id, name]) =>
       `<button data-view="${esc(id)}" class="${state.view === id ? "active" : ""}">${esc(name)}</button>`).join("");
     $("#nav").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { state.view = b.dataset.view; render(); }));
@@ -170,7 +170,11 @@
   function render() {
     disposeCharts();
     renderNav();
-    if (state.view === "overview") renderOverview(); else renderMaterial(state.view);
+    if (state.view === "overview") renderOverview();
+    else if (state.view === "vergleich") renderCompare();
+    else if (state.view === "rechner") renderCalc();
+    else renderMaterial(state.view);
+    renderPrintHead();
     window.scrollTo(0, 0);
   }
 
@@ -371,6 +375,216 @@
   }
 
   function alertMsg(msg) { $("#last-run").textContent = ` · Fehler: ${msg}`; }
+
+  // ---------- PDF / Druck ----------
+  function viewTitle() {
+    if (state.view === "overview") return "Marktlage";
+    if (state.view === "vergleich") return "Vergleich";
+    if (state.view === "rechner") return "Teuerungsrechner";
+    return state.materials.find((m) => m.id === state.view)?.name || "";
+  }
+  function renderPrintHead() {
+    const el = document.createElement("div");
+    el.className = "print-head";
+    el.innerHTML = `<div class="row">${cfg.logoUrl ? `<img src="${esc(cfg.logoUrl)}" alt="">` : ""}<b>Rohstoff-Dashboard · ${esc(viewTitle())}</b></div>
+      <div>Zeitraum: ${esc(rangeLabel())} · Referenz: ${fmtDate(state.refDate)} · erstellt ${new Date().toLocaleDateString("de-CH")}</div>`;
+    $("#main").prepend(el);
+  }
+  $("#pdf-btn").addEventListener("click", () => {
+    const old = document.title;
+    document.title = `Rohstoff-Dashboard_${viewTitle().replace(/[^\wäöüÄÖÜ-]+/g, "_")}_${today()}`;
+    state.charts.forEach((c) => c.resize());
+    window.print();
+    document.title = old;
+  });
+
+  // ---------- Vergleich ----------
+  const SLOTS = ["--series-1", "--series-2", "--series-3", "--series-4", "--series-5", "--series-6", "--series-7", "--series-8"];
+  function compareSel() {
+    let sel = JSON.parse(localStorage.getItem("cmpSel") || "null");
+    if (!sel) sel = { cotton_imf: 0, wool_fine_imf: 1, brent_imf: 2, fx_usd_cny: 3 };
+    return sel;
+  }
+  function renderCompare() {
+    const sel = compareSel();
+    const avail = state.series.filter((s) => (state.obs[s.id] || []).length > 1);
+    const used = new Set(Object.values(sel));
+    $("#main").innerHTML = `
+      <div class="page-head"><div><h2>Vergleich</h2>
+      <p class="muted">Mehrere Reihen auf einer gemeinsamen Basis: erster Wert im Zeitraum = 100. Bis zu 8 Reihen gleichzeitig.</p></div></div>
+      ${rangeBarHtml()}
+      <div class="material">
+        <div class="card"><div id="cmp-chart" class="chart chart-lg"></div><div id="cmp-stats" class="stats"></div></div>
+        <aside class="card no-print"><h3>Reihen wählen</h3>
+          ${state.materials.map((m) => {
+            const list = avail.filter((s) => s.material_id === m.id);
+            if (!list.length) return "";
+            return `<div class="pick-group"><div class="pick-title">${esc(m.name)}</div>${list.map((s) => `
+              <label class="pick"><input type="checkbox" data-sid="${esc(s.id)}" ${s.id in sel ? "checked" : ""} ${!(s.id in sel) && used.size >= 8 ? "disabled" : ""}>
+              <span class="swatch" style="background:${s.id in sel ? css(SLOTS[sel[s.id]]) : "transparent"}"></span>${esc(s.name)}</label>`).join("")}</div>`;
+          }).join("")}
+        </aside>
+      </div>`;
+    bindRangeBar();
+    document.querySelectorAll("[data-sid]").forEach((cb) => cb.addEventListener("change", () => {
+      const cur = compareSel();
+      if (cb.checked) { const free = [0, 1, 2, 3, 4, 5, 6, 7].find((i) => !Object.values(cur).includes(i)); if (free == null) return; cur[cb.dataset.sid] = free; }
+      else delete cur[cb.dataset.sid];
+      localStorage.setItem("cmpSel", JSON.stringify(cur)); render();
+    }));
+    const series = []; const st = [];
+    for (const [sid, slot] of Object.entries(sel)) {
+      const s = state.series.find((x) => x.id === sid); if (!s) continue;
+      const rr = inRange(displayRows(s).rows); if (rr.length < 2) continue;
+      const base = rr[0].v;
+      const color = css(SLOTS[slot]);
+      const short = s.name.replace(/\s*\(.*?\)\s*/g, " ").replace(/ – Proxy/, "").trim();
+      series.push({ name: short, type: "line", showSymbol: false, data: rr.map((r) => [r.d, +(r.v / base * 100).toFixed(2)]),
+        lineStyle: { width: 2, color }, itemStyle: { color }, emphasis: { focus: "series" } });
+      st.push(`<span><span class="swatch" style="background:${color}"></span>${esc(short)} ${pctHtml(pct(rr[rr.length - 1].v, base))}</span>`);
+    }
+    $("#cmp-stats").innerHTML = st.join("");
+    const c = echarts.init($("#cmp-chart"), null, { renderer: "svg" });
+    c.setOption({ ...baseOption("Index (Beginn = 100)"),
+      legend: { top: 0, left: 0, type: "scroll", textStyle: { color: css("--text-secondary") }, icon: "roundRect", itemWidth: 12, itemHeight: 4 },
+      grid: { left: 56, right: 16, top: 56, bottom: 30 },
+      tooltip: { trigger: "axis", valueFormatter: (v) => fmtNum(v, 1) },
+      series: series.length ? [...series.slice(0, 1).map((x) => ({ ...x, markLine: { symbol: "none", silent: true, label: { show: false },
+        lineStyle: { color: css("--text-secondary"), type: "dashed", width: 1 }, data: [{ yAxis: 100 }] } })), ...series.slice(1)] : [] });
+    state.charts.push(c);
+  }
+
+  // ---------- Teuerungsrechner (Kostentreiber-Korb) ----------
+  const DEFAULT_W = { rohstoff: 35, energie: 10, lohn: 30, rest: 25 };
+  function calcState() {
+    const saved = JSON.parse(localStorage.getItem("calc") || "{}");
+    return { sid: saved.sid || "cotton_imf", from: saved.from || state.refDate, to: saved.to || today(),
+      price: saved.price ?? "", demand: saved.demand ?? "", w: { ...DEFAULT_W, ...(saved.w || {}) } };
+  }
+  function saveCalc(cs) { localStorage.setItem("calc", JSON.stringify(cs)); }
+
+  function compute(cs) {
+    const pick = (sid) => {
+      const s = state.series.find((x) => x.id === sid); const rows = state.obs[sid] || [];
+      const a = valueAt(rows, cs.from) || rows[0]; const b = valueAt(rows, cs.to);
+      return s && a && b ? { s, a, b, ratio: b.v / a.v } : null;
+    };
+    const R = pick(cs.sid), E = pick("brent_imf"), C = pick("cn_cpi_imf"), FX = pick("fx_usd_cny"), CH = pick("fx_usd_chf");
+    if (!R || !E || !C || !FX || !CH) return null;
+    const w = Object.fromEntries(Object.entries(cs.w).map(([k, v]) => [k, (Number(v) || 0) / 100]));
+    const x = FX.a.v / FX.b.v; // >1: Yuan hat aufgewertet, CNY-Kosten werden in USD teurer
+    const parts = [
+      { key: "rohstoff", label: "Rohstoff", ind: R, contrib: w.rohstoff * (R.ratio - 1) },
+      { key: "energie", label: "Energie (Brent)", ind: E, contrib: w.energie * (E.ratio - 1) },
+      { key: "lohn", label: "Teuerung China", ind: C, contrib: w.lohn * (C.ratio - 1) },
+      { key: "fx", label: "Währung CNY/USD", ind: FX, contrib: (w.lohn * C.ratio + w.rest) * (x - 1), inverse: true },
+    ];
+    const usd = parts.reduce((a, p) => a + p.contrib, 0);
+    const y = CH.b.v / CH.a.v;
+    const chf = (1 + usd) * y - 1;
+    return { parts, usd, chf, chfEffect: chf - usd, CH, wsum: Object.values(cs.w).reduce((a, v) => a + (Number(v) || 0), 0) };
+  }
+
+  function renderCalc() {
+    const cs = calcState();
+    const opts = state.series.filter((s) => s.material_id !== "waehrung" && s.material_id !== "china" && (state.obs[s.id] || []).length > 1);
+    const res = compute(cs);
+    const pp = (v) => v == null ? "–" : `${v > 0 ? "+" : ""}${fmtNum(v * 100, 1)}`;
+    const price = Number(cs.price) || null;
+    const demand = cs.demand === "" ? null : Number(cs.demand) / 100;
+    const money = (v) => price ? fmtNum(price * v, 2) : "–";
+    $("#main").innerHTML = `
+      <div class="page-head"><div><h2>Teuerungsrechner</h2>
+      <p class="muted">Woher kommt eine Preiserhöhung? Der Rechner zerlegt die Kostenentwicklung eines Herstellers in China in Rohstoff, Energie, Teuerung und Währung (Kostentreiber-Korb) und rechnet zusätzlich den Franken-Effekt für PKZ ein.</p></div></div>
+      <div class="calc">
+        <form class="card calc-form no-print" id="calc-form">
+          <h3>Eingaben</h3>
+          <label>Rohstoff<select name="sid">${opts.map((s) => `<option value="${esc(s.id)}" ${s.id === cs.sid ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
+          <div class="two"><label>Von<input type="date" name="from" value="${esc(cs.from)}"></label><label>Bis<input type="date" name="to" value="${esc(cs.to)}"></label></div>
+          <div class="two"><label>Bisheriger Preis (USD, optional)<input type="number" step="any" name="price" value="${esc(cs.price)}" placeholder="z. B. 24.50"></label>
+          <label>Forderung Lieferant (%, optional)<input type="number" step="any" name="demand" value="${esc(cs.demand)}" placeholder="z. B. 8"></label></div>
+          <h3>Kostenanteile beim Hersteller (%)</h3>
+          <p class="series-meta">Annahme, wie sich der Preis zusammensetzt. Summe = 100 %.</p>
+          <div class="two"><label>Rohstoff<input type="number" name="w_rohstoff" value="${cs.w.rohstoff}"></label><label>Energie<input type="number" name="w_energie" value="${cs.w.energie}"></label></div>
+          <div class="two"><label>Löhne/lokale Kosten (CNY)<input type="number" name="w_lohn" value="${cs.w.lohn}"></label><label>Übrige Kosten, Marge (CNY)<input type="number" name="w_rest" value="${cs.w.rest}"></label></div>
+          <p class="${res && res.wsum !== 100 ? "error" : "series-meta"}">Summe: ${res ? res.wsum : "–"} %</p>
+          <button type="button" class="ghost" id="calc-reset">Standardwerte</button>
+        </form>
+        <div>
+          <p class="print-only">Rohstoff: ${esc(state.series.find((x) => x.id === cs.sid)?.name || "")} · Zeitraum: ${fmtDate(cs.from)} bis ${fmtDate(cs.to)}${price ? ` · bisheriger Preis USD ${fmtNum(price, 2)}` : ""}${demand != null ? ` · Forderung ${pp(demand)} %` : ""}
+            · Kostenanteile: Rohstoff ${cs.w.rohstoff} %, Energie ${cs.w.energie} %, Löhne/lokal ${cs.w.lohn} %, Übrige/Marge ${cs.w.rest} %</p>
+          ${!res ? '<div class="empty">Für diesen Zeitraum fehlen Daten.</div>' : `
+          <div class="card">
+            <div class="calc-kpis">
+              <div><div class="series-meta">Erklärbar durch Kostentreiber (USD)</div><div class="kpi">${pp(res.usd)} %</div><div class="series-meta">${price ? `≈ USD ${money(res.usd)} pro Stück` : ""}</div></div>
+              <div><div class="series-meta">inkl. Franken-Effekt (CHF)</div><div class="kpi">${pp(res.chf)} %</div><div class="series-meta">USD/CHF ${pp(res.CH.b.v / res.CH.a.v - 1)} %</div></div>
+              ${demand != null ? `<div><div class="series-meta">Forderung Lieferant</div><div class="kpi">${pp(demand)} %</div>
+                <div class="series-meta">${demand - res.usd > 0.0005 ? `<span class="up">${pp(demand - res.usd)} %-Punkte nicht erklärt</span>` : `<span class="down">durch Kostentreiber gedeckt</span>`}</div></div>` : ""}
+            </div>
+            <div id="calc-chart" class="chart"></div>
+          </div>
+          <div class="card" style="margin-top:16px">
+            <h3>Herleitung</h3>
+            <table class="data"><thead><tr><th>Treiber</th><th>Indikator</th><th class="num">Wert von</th><th class="num">Wert bis</th><th class="num">Veränderung</th><th class="num">Anteil</th><th class="num">Beitrag</th>${price ? '<th class="num">USD/Stück</th>' : ""}</tr></thead><tbody>
+            ${res.parts.map((p) => `<tr><td>${esc(p.label)}</td><td>${esc(p.ind.s.name)}<div class="series-meta">${fmtDate(p.ind.a.d)} → ${fmtDate(p.ind.b.d)}</div></td>
+              <td class="num">${fmtNum(p.ind.a.v, decimals(p.ind.a.v))}</td><td class="num">${fmtNum(p.ind.b.v, decimals(p.ind.b.v))}</td>
+              <td class="num">${p.inverse ? `CNY ${pp(p.ind.a.v / p.ind.b.v - 1)} %` : `${pp(p.ind.ratio - 1)} %`}</td>
+              <td class="num">${p.key === "fx" ? `${Number(cs.w.lohn) + Number(cs.w.rest)} %` : `${cs.w[p.key]} %`}</td>
+              <td class="num"><b>${pp(p.contrib)} %</b></td>${price ? `<td class="num">${money(p.contrib)}</td>` : ""}</tr>`).join("")}
+            <tr><td colspan="6"><b>Total Kostentreiber (USD)</b></td><td class="num"><b>${pp(res.usd)} %</b></td>${price ? `<td class="num"><b>${money(res.usd)}</b></td>` : ""}</tr>
+            <tr><td>Franken-Effekt</td><td>${esc(res.CH.s.name)}</td><td class="num">${fmtNum(res.CH.a.v, 4)}</td><td class="num">${fmtNum(res.CH.b.v, 4)}</td><td class="num">${pp(res.CH.b.v / res.CH.a.v - 1)} %</td><td class="num">100 %</td><td class="num"><b>${pp(res.chfEffect)} %</b></td>${price ? "<td></td>" : ""}</tr>
+            </tbody></table>
+            <p class="series-meta">Lesart: Steigt der Yuan gegenüber dem Dollar, werden die in Yuan anfallenden Kosten (Löhne, übrige Kosten) in USD teurer. Monatswerte gelten bis zum letzten verfügbaren Stand. Die Teuerung China ist eine Jahresrate des IMF, das laufende Jahr ist eine Schätzung. Die Anteile sind Annahmen und keine Herstellerkalkulation.</p>
+          </div>`}
+        </div>
+      </div>`;
+
+    const form = $("#calc-form");
+    const read = () => {
+      const f = new FormData(form);
+      const ncs = { sid: f.get("sid"), from: f.get("from"), to: f.get("to"), price: f.get("price"), demand: f.get("demand"),
+        w: { rohstoff: f.get("w_rohstoff"), energie: f.get("w_energie"), lohn: f.get("w_lohn"), rest: f.get("w_rest") } };
+      saveCalc(ncs); render();
+    };
+    form.querySelectorAll("select, input").forEach((el) => el.addEventListener("change", read));
+    $("#calc-reset").addEventListener("click", () => { const c2 = calcState(); c2.w = { ...DEFAULT_W }; saveCalc(c2); render(); });
+
+    if (res) {
+      // Wasserfall als schwebende Balken: jeder Schritt von Start bis Ende
+      const steps = [];
+      let run = 0;
+      for (const p of res.parts) { steps.push({ label: p.label, from: run, to: run + p.contrib, kind: p.contrib >= 0 ? "up" : "down" }); run += p.contrib; }
+      steps.push({ label: "Total USD", from: 0, to: res.usd, kind: "total" });
+      steps.push({ label: "Franken-Effekt", from: res.usd, to: res.chf, kind: res.chfEffect >= 0 ? "up" : "down" });
+      steps.push({ label: "Total CHF", from: 0, to: res.chf, kind: "total" });
+      const colors = { up: css("--up"), down: css("--down"), total: css("--accent") };
+      const data = steps.map((st, i) => ({ value: [i, st.from * 100, st.to * 100], itemStyle: { color: colors[st.kind] } }));
+      const ys = steps.flatMap((st) => [st.from * 100, st.to * 100]).concat(demand != null ? [demand * 100] : []);
+      const c = echarts.init($("#calc-chart"), null, { renderer: "svg" });
+      c.setOption({
+        animation: false, textStyle: { fontFamily: "system-ui, sans-serif" },
+        grid: { left: 56, right: 80, top: 24, bottom: 40 },
+        tooltip: { trigger: "item", formatter: (p) => { const st = steps[p.dataIndex]; return `${esc(st.label)}: ${pp(st.kind === "total" ? st.to : st.to - st.from)} %`; } },
+        xAxis: { type: "category", data: steps.map((st) => st.label), axisLabel: { color: css("--text-secondary"), interval: 0 }, axisLine: { lineStyle: { color: css("--border") } } },
+        yAxis: { type: "value", name: "% ", min: Math.min(0, ...ys) - 1, max: Math.max(0, ...ys) + 1,
+          axisLabel: { color: css("--text-secondary"), formatter: (v) => fmtNum(v, 0) }, splitLine: { lineStyle: { color: css("--grid") } } },
+        series: [{
+          type: "custom", data, encode: { x: 0, y: [1, 2] },
+          renderItem: (params, api) => {
+            const x = api.coord([api.value(0), 0])[0];
+            const y1 = api.coord([api.value(0), api.value(1)])[1];
+            const y2 = api.coord([api.value(0), api.value(2)])[1];
+            const w = api.size([1, 0])[0] * 0.5;
+            const h = Math.max(Math.abs(y2 - y1), 2);
+            return { type: "rect", shape: { x: x - w / 2, y: Math.min(y1, y2), width: w, height: h, r: 2 }, style: api.style() };
+          },
+          markLine: { symbol: "none", silent: true, data: [{ yAxis: 0, lineStyle: { color: css("--text-secondary"), type: "solid", width: 1 }, label: { show: false } },
+            ...(demand != null ? [{ yAxis: +(demand * 100).toFixed(2), lineStyle: { color: css("--text-primary"), type: "dashed", width: 1 }, label: { formatter: "Forderung", position: "end", color: css("--text-primary") } }] : [])] },
+        }],
+      });
+      state.charts.push(c);
+    }
+  }
 
   function applyBranding() {
     document.querySelectorAll("img.logo").forEach((img) => {

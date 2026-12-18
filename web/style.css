@@ -127,3 +127,58 @@ h2 { font-size: 26px; }
 .brand .logo + .brand-text { padding-left: 12px; border-left: 1px solid var(--border); }
 @media (prefers-color-scheme: dark) { img.logo { filter: invert(1); } }
 .login-card h1 { margin: 0; } .login-card .error:empty { display: none; }
+
+/* Schwarze Kopfzeile */
+.topbar, .nav { background: #111111; border-bottom-color: #2a2a2a; color: #f2f2f2; }
+.topbar .brand, .topbar label { color: #f2f2f2; }
+.topbar .badge { color: #bdbdbd; border-color: #444; }
+.topbar img.logo { filter: invert(1); }
+.brand .logo + .brand-text { border-left-color: #444; }
+.topbar button.ghost { color: #f2f2f2; border-color: #555; }
+.topbar button.ghost:hover { border-color: #f2f2f2; }
+.topbar input { background: #1d1d1d; color: #f2f2f2; border-color: #444; color-scheme: dark; }
+.nav button { color: #a8a8a8; }
+.nav button:hover { color: #ffffff; }
+.nav button.active { color: #ffffff; border-bottom-color: #ffffff; }
+@media (prefers-color-scheme: dark) { .topbar img.logo { filter: invert(1); } }
+
+/* Druck / PDF */
+.print-head { display: none; }
+@media print {
+  @page { size: A4 landscape; margin: 12mm; }
+  body { background: #fff; color: #000; font-size: 11px; }
+  .topbar, .nav, .rangebar, .page-head .back, .entry, details, .no-print, footer button { display: none !important; }
+  .print-head { display: flex !important; justify-content: space-between; align-items: center; border-bottom: 1px solid #000; padding-bottom: 6px; margin-bottom: 12px; }
+  .print-head img { height: 18px; filter: none !important; }
+  main { padding: 0; max-width: none; }
+  .card { break-inside: avoid; border-color: #ccc; }
+  .material { grid-template-columns: minmax(0, 1fr) 260px; }
+  .news { position: static; max-height: none; overflow: visible; }
+  .tiles { grid-template-columns: repeat(4, 1fr); }
+  a { color: #000; text-decoration: none; }
+  .footer { padding-top: 8px; }
+}
+
+/* Weitere Farben (Vergleich) */
+:root { --series-4: #f2a600; --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647; }
+@media (prefers-color-scheme: dark) { :root { --series-4: #d28e05; --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263; } }
+.chart-lg { height: 440px; }
+.pick-group { margin-bottom: 10px; }
+.pick-title { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--text-secondary); margin: 8px 0 4px; }
+.pick { flex-direction: row; align-items: center; gap: 8px; color: var(--text-primary); font-size: 13px; padding: 3px 0; cursor: pointer; }
+.swatch { display: inline-block; width: 12px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: middle; border: 1px solid var(--border); }
+.stats .swatch { border: none; }
+
+/* Teuerungsrechner */
+.calc { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 980px) { .calc { grid-template-columns: 1fr; } }
+.calc-form { display: flex; flex-direction: column; gap: 10px; }
+.calc-form h3 { margin-top: 6px; }
+.calc-form select { font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-1); color: var(--text-primary); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.calc-kpis { display: flex; gap: 32px; flex-wrap: wrap; margin-bottom: 8px; }
+.kpi { font-size: 28px; font-weight: 500; font-variant-numeric: tabular-nums; font-family: var(--font-display); }
+@media print { .calc { grid-template-columns: 1fr; } }
+.calc-form input, .calc-form select { width: 100%; min-width: 0; }
+.print-only { display: none; }
+@media print { .print-only { display: block; margin: 0 0 8px; } }
