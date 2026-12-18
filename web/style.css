@@ -225,3 +225,10 @@ h2 { font-size: 26px; }
 .rb-sep { width: 1px; align-self: stretch; background: var(--border); }
 .rb-item { flex-direction: row; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
 .rb-check { color: var(--text-primary); cursor: pointer; }
+/* Infoboxen */
+.info-btn { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; margin-left: 4px; border-radius: 50%; border: 1px solid var(--text-secondary); background: transparent; color: var(--text-secondary); font: italic 600 11px/1 Georgia, serif; letter-spacing: 0; vertical-align: middle; cursor: pointer; }
+.info-btn:hover, .info-btn[aria-expanded="true"] { background: var(--accent); color: var(--surface-1); border-color: var(--accent); }
+.infobox { margin: 8px 0 4px; padding: 12px 14px; background: var(--surface-0); border-left: 3px solid var(--accent); color: var(--text-primary); font-size: 13px; line-height: 1.55; max-width: 760px; }
+.calc-hero-side .infobox { position: absolute; z-index: 15; max-width: 460px; box-shadow: 0 8px 24px rgba(0,0,0,.12); background: var(--surface-1); }
+.calc-hero-side { position: relative; }
+@media print { .info-btn, .infobox { display: none !important; } }

@@ -515,6 +515,15 @@
     return { parts, usd, chf, chfEffect: chf - usd, CH, wsum: Object.values(cs.w).reduce((a, v) => a + (Number(v) || 0), 0) };
   }
 
+  const infoBtn = (id) => `<button type="button" class="info-btn" data-info="${id}" aria-expanded="false" aria-controls="info-${id}" title="Erklärung anzeigen">i</button>`;
+  const infoBox = (id, html) => `<div class="infobox" id="info-${id}" hidden>${html}</div>`;
+  function bindInfo() {
+    document.querySelectorAll(".info-btn").forEach((b) => b.addEventListener("click", () => {
+      const box = document.getElementById(`info-${b.dataset.info}`); if (!box) return;
+      box.hidden = !box.hidden; b.setAttribute("aria-expanded", String(!box.hidden));
+    }));
+  }
+
   function renderCalc() {
     const cs = calcState();
     // Pro Material die Hauptreihe mit Daten
@@ -535,6 +544,22 @@
       fx: (() => { const c = res.parts[3].ind.a.v / res.parts[3].ind.b.v - 1; return `Der Yuan ${c >= 0 ? "wurde" : "verlor"} ${fmtNum(Math.abs(c) * 100, 1)} % ${c >= 0 ? "teurer" : "an Wert"} gegenüber dem Dollar.`; })(),
     } : {};
 
+    const ex = res ? (() => {
+      const p0 = 100, pUsd = p0 * (1 + res.usd), k0 = res.CH.a.v, k1 = res.CH.b.v;
+      return { p0, pUsd, k0, k1, c0: p0 * k0, c1: pUsd * k1 };
+    })() : null;
+    const info = res ? {
+      rohstoff: `Veränderung des Marktpreises für ${esc(matName)} im gewählten Zeitraum, gewichtet mit dem angenommenen Rohstoffanteil am Herstellerpreis (${esc(cs.w.rohstoff)} %). Beispiel: Steigt der Rohstoff um 20 % und macht er 35 % des Preises aus, steigt der Preis dadurch um rund 7 %.`,
+      energie: `Energie und Vorprodukte aus Erdöl (z. B. für Polyester, Färben, Transport im Werk), gemessen am Ölpreis Brent, gewichtet mit ${esc(cs.w.energie)} %.`,
+      lohn: `Löhne und lokale Kosten des Herstellers in China. Gemessen an der allgemeinen Teuerung in China (IMF), gewichtet mit ${esc(cs.w.lohn)} %.`,
+      fx: `Der Hersteller bezahlt Löhne und übrige Kosten in Yuan, verkauft aber in Dollar. Wird der Yuan gegenüber dem Dollar teurer, braucht er mehr Dollar für dieselben Yuan-Kosten und muss den USD-Preis erhöhen. Wird der Yuan billiger, ist es umgekehrt.`,
+      chf: `PKZ bezahlt die Lieferanten in <b>US-Dollar</b>, rechnet aber in <b>Franken</b>. Der Franken-Effekt zeigt, wie sich der Dollarkurs auf den Preis in Franken auswirkt.
+        <br><br><b>Beispiel mit Ihren Werten:</b> Ein Artikel kostet am Anfang USD ${fmtNum(ex.p0, 2)}. Bei einem Kurs von ${fmtNum(ex.k0, 4)} CHF pro USD sind das CHF ${fmtNum(ex.c0, 2)}.
+        Durch die Kostentreiber steigt der Preis auf USD ${fmtNum(ex.pUsd, 2)} (${pp(res.usd)} %). Gleichzeitig ändert sich der Kurs auf ${fmtNum(ex.k1, 4)}. In Franken kostet der Artikel nun CHF ${fmtNum(ex.c1, 2)}, also ${pp(res.chf)} %.
+        <br>Die Differenz zwischen ${pp(res.usd)} % (USD) und ${pp(res.chf)} % (CHF) ist der Franken-Effekt: <b>${pp(res.chfEffect)} %-Punkte</b>.
+        <br><br>Sinkt der Dollar, wird Ware für PKZ günstiger (negativer Effekt). Steigt er, wird sie teurer. Nicht berücksichtigt sind Devisenabsicherungen von PKZ.`,
+    } : {};
+
     $("#main").innerHTML = `
       <div class="page-head"><div><h2>Teuerungsrechner</h2>
       <p class="muted">Wählen Sie Rohstoff und Zeitraum. Das Diagramm zeigt, wie stark die Kosten eines Herstellers in China gestiegen sind und woher die Erhöhung kommt.</p></div></div>
@@ -549,7 +574,7 @@
           <div><div class="series-meta">Kostenanstieg ${esc(matName)} · ${fmtDate(cs.from > "1900-01-01" ? cs.from : res.parts[0].ind.a.d)} bis ${fmtDate(cs.to)}</div>
             <div class="kpi-xl ${res.usd > 0 ? "up" : "down"}">${pp(res.usd)} %</div>
             <div class="series-meta">in USD, so wie der Hersteller verrechnet${price ? ` · ≈ USD ${fmtNum(price * res.usd, 2)} pro Stück` : ""}</div></div>
-          <div class="calc-hero-side"><div class="series-meta">Für PKZ in Franken</div>
+          <div class="calc-hero-side"><div class="series-meta">Für PKZ in Franken ${infoBtn("chf2")}</div>${infoBox("chf2", res ? info.chf : "")}
             <div class="kpi ${res.chf > 0 ? "up" : "down"}">${pp(res.chf)} %</div>
             <div class="series-meta">inkl. Dollarkurs ${pp(res.CH.b.v / res.CH.a.v - 1)} %</div></div>
           ${demand != null ? `<div class="calc-hero-side"><div class="series-meta">Forderung Lieferant</div><div class="kpi">${pp(demand)} %</div>
@@ -557,8 +582,8 @@
         </div>
         <div id="calc-chart" class="chart calc-chart"></div>
         <p class="series-meta calc-hint">Die Total-Balken sind aus den farbigen Komponenten darüber zusammengesetzt; der schwarze Strich markiert die Summe. Werte unter null (Entlastung) zeigen nach links.</p>
-        <ul class="why">${res.parts.map((p) => `<li><b>${esc(lbl[p.key])} ${pp(p.contrib)} %</b> · ${esc(why[p.key])}</li>`).join("")}
-          <li><b>Franken-Effekt ${pp(res.chfEffect)} %</b> · Der Dollar ${res.CH.b.v >= res.CH.a.v ? "stieg" : "sank"} gegenüber dem Franken um ${fmtNum(Math.abs(res.CH.b.v / res.CH.a.v - 1) * 100, 1)} %.</li></ul>
+        <ul class="why">${res.parts.map((p) => `<li><b>${esc(lbl[p.key])} ${pp(p.contrib)} %</b> · ${esc(why[p.key])} ${infoBtn(p.key)}${infoBox(p.key, info[p.key])}</li>`).join("")}
+          <li><b>Franken-Effekt ${pp(res.chfEffect)} %</b> · Der Dollar ${res.CH.b.v >= res.CH.a.v ? "stieg" : "sank"} gegenüber dem Franken um ${fmtNum(Math.abs(res.CH.b.v / res.CH.a.v - 1) * 100, 1)} %. ${infoBtn("chf")}${infoBox("chf", info.chf)}</li></ul>
       </div>`}
       <details class="card calc-more no-print">
         <summary>Erweiterte Einstellungen (optional): Preis, Forderung, Kostenanteile</summary>
@@ -591,6 +616,7 @@
       </details>` : ""}`;
 
     bindRangeBar();
+    bindInfo();
     document.querySelectorAll(".chip[data-sid]").forEach((b) => b.addEventListener("click", () => {
       const sv = JSON.parse(localStorage.getItem("calc") || "{}"); sv.sid = b.dataset.sid; saveCalc(sv); render();
     }));
