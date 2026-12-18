@@ -118,3 +118,12 @@ dialog { border: 1px solid var(--border); border-radius: 12px; background: var(-
 .rangebar-custom label { flex-direction: row; align-items: center; gap: 6px; }
 .tile-cta { font-size: 12px; color: var(--text-secondary); margin-top: 4px; letter-spacing: .04em; }
 .tile:hover .tile-cta { color: var(--text-primary); }
+
+/* PKZ-Logo und Serifen-Akzent (Logo ist eine Serifen-Wortmarke) */
+:root { --font-display: "Times New Roman", Times, Georgia, serif; }
+h1, h2 { font-family: var(--font-display); font-weight: 400; letter-spacing: .03em; }
+h2 { font-size: 26px; }
+.brand .logo { height: 22px; }
+.brand .logo + .brand-text { padding-left: 12px; border-left: 1px solid var(--border); }
+@media (prefers-color-scheme: dark) { img.logo { filter: invert(1); } }
+.login-card h1 { margin: 0; } .login-card .error:empty { display: none; }
