@@ -458,7 +458,8 @@
   const DEFAULT_W = { rohstoff: 35, energie: 10, lohn: 30, rest: 25 };
   function calcState() {
     const saved = JSON.parse(localStorage.getItem("calc") || "{}");
-    return { sid: saved.sid || "cotton_imf", from: saved.from || state.refDate, to: saved.to || today(),
+    const b = rangeBounds();
+    return { sid: saved.sid || "cotton_imf", from: b.from, to: b.to,
       price: saved.price ?? "", demand: saved.demand ?? "", w: { ...DEFAULT_W, ...(saved.w || {}) } };
   }
   function saveCalc(cs) { localStorage.setItem("calc", JSON.stringify(cs)); }
@@ -487,99 +488,114 @@
 
   function renderCalc() {
     const cs = calcState();
-    const opts = state.series.filter((s) => s.material_id !== "waehrung" && s.material_id !== "china" && (state.obs[s.id] || []).length > 1);
+    // Pro Material die Hauptreihe mit Daten
+    const mats = state.materials.filter((m) => !["waehrung", "china"].includes(m.id))
+      .map((m) => ({ m, s: state.series.filter((x) => x.material_id === m.id && (state.obs[x.id] || []).length > 1)[0] }))
+      .filter((x) => x.s);
+    if (!mats.some((x) => x.s.id === cs.sid)) cs.sid = mats[0]?.s.id;
     const res = compute(cs);
     const pp = (v) => v == null ? "–" : `${v > 0 ? "+" : ""}${fmtNum(v * 100, 1)}`;
     const price = Number(cs.price) || null;
-    const demand = cs.demand === "" ? null : Number(cs.demand) / 100;
-    const money = (v) => price ? fmtNum(price * v, 2) : "–";
+    const demand = cs.demand === "" || cs.demand == null ? null : Number(cs.demand) / 100;
+    const matName = mats.find((x) => x.s.id === cs.sid)?.m.name || "Rohstoff";
+    const lbl = { rohstoff: matName, energie: "Energie", lohn: "Löhne & Teuerung China", fx: "Wechselkurs Yuan" };
+    const why = res ? {
+      rohstoff: `${matName} ${res.parts[0].ind.ratio >= 1 ? "stieg" : "sank"} um ${fmtNum(Math.abs(res.parts[0].ind.ratio - 1) * 100, 1)} %.`,
+      energie: `Öl (Brent) ${res.parts[1].ind.ratio >= 1 ? "stieg" : "sank"} um ${fmtNum(Math.abs(res.parts[1].ind.ratio - 1) * 100, 1)} %.`,
+      lohn: `Die Preise in China stiegen um ${fmtNum((res.parts[2].ind.ratio - 1) * 100, 1)} %.`,
+      fx: (() => { const c = res.parts[3].ind.a.v / res.parts[3].ind.b.v - 1; return `Der Yuan ${c >= 0 ? "wurde" : "verlor"} ${fmtNum(Math.abs(c) * 100, 1)} % ${c >= 0 ? "teurer" : "an Wert"} gegenüber dem Dollar.`; })(),
+    } : {};
+
     $("#main").innerHTML = `
       <div class="page-head"><div><h2>Teuerungsrechner</h2>
-      <p class="muted">Woher kommt eine Preiserhöhung? Der Rechner zerlegt die Kostenentwicklung eines Herstellers in China in Rohstoff, Energie, Teuerung und Währung (Kostentreiber-Korb) und rechnet zusätzlich den Franken-Effekt für PKZ ein.</p></div></div>
-      <div class="calc">
-        <form class="card calc-form no-print" id="calc-form">
-          <h3>Eingaben</h3>
-          <label>Rohstoff<select name="sid">${opts.map((s) => `<option value="${esc(s.id)}" ${s.id === cs.sid ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
-          <div class="two"><label>Von<input type="date" name="from" value="${esc(cs.from)}"></label><label>Bis<input type="date" name="to" value="${esc(cs.to)}"></label></div>
-          <div class="two"><label>Bisheriger Preis (USD, optional)<input type="number" step="any" name="price" value="${esc(cs.price)}" placeholder="z. B. 24.50"></label>
-          <label>Forderung Lieferant (%, optional)<input type="number" step="any" name="demand" value="${esc(cs.demand)}" placeholder="z. B. 8"></label></div>
-          <h3>Kostenanteile beim Hersteller (%)</h3>
-          <p class="series-meta">Annahme, wie sich der Preis zusammensetzt. Summe = 100 %.</p>
-          <div class="two"><label>Rohstoff<input type="number" name="w_rohstoff" value="${cs.w.rohstoff}"></label><label>Energie<input type="number" name="w_energie" value="${cs.w.energie}"></label></div>
-          <div class="two"><label>Löhne/lokale Kosten (CNY)<input type="number" name="w_lohn" value="${cs.w.lohn}"></label><label>Übrige Kosten, Marge (CNY)<input type="number" name="w_rest" value="${cs.w.rest}"></label></div>
-          <p class="${res && res.wsum !== 100 ? "error" : "series-meta"}">Summe: ${res ? res.wsum : "–"} %</p>
-          <button type="button" class="ghost" id="calc-reset">Standardwerte</button>
-        </form>
-        <div>
-          <p class="print-only">Rohstoff: ${esc(state.series.find((x) => x.id === cs.sid)?.name || "")} · Zeitraum: ${fmtDate(cs.from)} bis ${fmtDate(cs.to)}${price ? ` · bisheriger Preis USD ${fmtNum(price, 2)}` : ""}${demand != null ? ` · Forderung ${pp(demand)} %` : ""}
-            · Kostenanteile: Rohstoff ${cs.w.rohstoff} %, Energie ${cs.w.energie} %, Löhne/lokal ${cs.w.lohn} %, Übrige/Marge ${cs.w.rest} %</p>
-          ${!res ? '<div class="empty">Für diesen Zeitraum fehlen Daten.</div>' : `
-          <div class="card">
-            <div class="calc-kpis">
-              <div><div class="series-meta">Erklärbar durch Kostentreiber (USD)</div><div class="kpi">${pp(res.usd)} %</div><div class="series-meta">${price ? `≈ USD ${money(res.usd)} pro Stück` : ""}</div></div>
-              <div><div class="series-meta">inkl. Franken-Effekt (CHF)</div><div class="kpi">${pp(res.chf)} %</div><div class="series-meta">USD/CHF ${pp(res.CH.b.v / res.CH.a.v - 1)} %</div></div>
-              ${demand != null ? `<div><div class="series-meta">Forderung Lieferant</div><div class="kpi">${pp(demand)} %</div>
-                <div class="series-meta">${demand - res.usd > 0.0005 ? `<span class="up">${pp(demand - res.usd)} %-Punkte nicht erklärt</span>` : `<span class="down">durch Kostentreiber gedeckt</span>`}</div></div>` : ""}
-            </div>
-            <div id="calc-chart" class="chart"></div>
-          </div>
-          <div class="card" style="margin-top:16px">
-            <h3>Herleitung</h3>
-            <table class="data"><thead><tr><th>Treiber</th><th>Indikator</th><th class="num">Wert von</th><th class="num">Wert bis</th><th class="num">Veränderung</th><th class="num">Anteil</th><th class="num">Beitrag</th>${price ? '<th class="num">USD/Stück</th>' : ""}</tr></thead><tbody>
-            ${res.parts.map((p) => `<tr><td>${esc(p.label)}</td><td>${esc(p.ind.s.name)}<div class="series-meta">${fmtDate(p.ind.a.d)} → ${fmtDate(p.ind.b.d)}</div></td>
-              <td class="num">${fmtNum(p.ind.a.v, decimals(p.ind.a.v))}</td><td class="num">${fmtNum(p.ind.b.v, decimals(p.ind.b.v))}</td>
-              <td class="num">${p.inverse ? `CNY ${pp(p.ind.a.v / p.ind.b.v - 1)} %` : `${pp(p.ind.ratio - 1)} %`}</td>
-              <td class="num">${p.key === "fx" ? `${Number(cs.w.lohn) + Number(cs.w.rest)} %` : `${cs.w[p.key]} %`}</td>
-              <td class="num"><b>${pp(p.contrib)} %</b></td>${price ? `<td class="num">${money(p.contrib)}</td>` : ""}</tr>`).join("")}
-            <tr><td colspan="6"><b>Total Kostentreiber (USD)</b></td><td class="num"><b>${pp(res.usd)} %</b></td>${price ? `<td class="num"><b>${money(res.usd)}</b></td>` : ""}</tr>
-            <tr><td>Franken-Effekt</td><td>${esc(res.CH.s.name)}</td><td class="num">${fmtNum(res.CH.a.v, 4)}</td><td class="num">${fmtNum(res.CH.b.v, 4)}</td><td class="num">${pp(res.CH.b.v / res.CH.a.v - 1)} %</td><td class="num">100 %</td><td class="num"><b>${pp(res.chfEffect)} %</b></td>${price ? "<td></td>" : ""}</tr>
-            </tbody></table>
-            <p class="series-meta">Lesart: Steigt der Yuan gegenüber dem Dollar, werden die in Yuan anfallenden Kosten (Löhne, übrige Kosten) in USD teurer. Monatswerte gelten bis zum letzten verfügbaren Stand. Die Teuerung China ist eine Jahresrate des IMF, das laufende Jahr ist eine Schätzung. Die Anteile sind Annahmen und keine Herstellerkalkulation.</p>
-          </div>`}
+      <p class="muted">Wählen Sie Rohstoff und Zeitraum. Das Diagramm zeigt, wie stark die Kosten eines Herstellers in China gestiegen sind und woher die Erhöhung kommt.</p></div></div>
+      <div class="card calc-pick no-print">
+        <span class="rangebar-label">Rohstoff</span>
+        <div class="chips">${mats.map((x) => `<button type="button" class="chip ${x.s.id === cs.sid ? "on" : ""}" data-sid="${esc(x.s.id)}">${esc(x.m.name)}</button>`).join("")}</div>
+      </div>
+      ${rangeBarHtml()}
+      ${!res ? '<div class="empty">Für diesen Zeitraum fehlen Daten.</div>' : `
+      <div class="card">
+        <div class="calc-hero">
+          <div><div class="series-meta">Kostenanstieg ${esc(matName)} · ${fmtDate(cs.from > "1900-01-01" ? cs.from : res.parts[0].ind.a.d)} bis ${fmtDate(cs.to)}</div>
+            <div class="kpi-xl ${res.usd > 0 ? "up" : "down"}">${pp(res.usd)} %</div>
+            <div class="series-meta">in USD, so wie der Hersteller verrechnet${price ? ` · ≈ USD ${fmtNum(price * res.usd, 2)} pro Stück` : ""}</div></div>
+          <div class="calc-hero-side"><div class="series-meta">Für PKZ in Franken</div>
+            <div class="kpi ${res.chf > 0 ? "up" : "down"}">${pp(res.chf)} %</div>
+            <div class="series-meta">inkl. Dollarkurs ${pp(res.CH.b.v / res.CH.a.v - 1)} %</div></div>
+          ${demand != null ? `<div class="calc-hero-side"><div class="series-meta">Forderung Lieferant</div><div class="kpi">${pp(demand)} %</div>
+            <div class="series-meta">${demand - res.usd > 0.0005 ? `<span class="up">${pp(demand - res.usd)} %-Punkte nicht erklärt</span>` : `<span class="down">durch Kosten gedeckt</span>`}</div></div>` : ""}
         </div>
-      </div>`;
+        <div id="calc-chart" class="chart calc-chart"></div>
+        <ul class="why">${res.parts.map((p) => `<li><b>${esc(lbl[p.key])} ${pp(p.contrib)} %</b> · ${esc(why[p.key])}</li>`).join("")}
+          <li><b>Franken-Effekt ${pp(res.chfEffect)} %</b> · Der Dollar ${res.CH.b.v >= res.CH.a.v ? "stieg" : "sank"} gegenüber dem Franken um ${fmtNum(Math.abs(res.CH.b.v / res.CH.a.v - 1) * 100, 1)} %.</li></ul>
+      </div>`}
+      <details class="card calc-more no-print">
+        <summary>Erweiterte Einstellungen (optional): Preis, Forderung, Kostenanteile</summary>
+        <form id="calc-form" class="calc-form">
+          <div class="three">
+            <label>Bisheriger Preis (USD)<input type="number" step="any" name="price" value="${esc(cs.price)}" placeholder="z. B. 24.50"></label>
+            <label>Forderung Lieferant (%)<input type="number" step="any" name="demand" value="${esc(cs.demand)}" placeholder="z. B. 8"></label>
+          </div>
+          <p class="series-meta">Annahme, wie sich der Preis beim Hersteller zusammensetzt (Summe 100 %). Ohne bessere Angaben die Standardwerte belassen.</p>
+          <div class="four">
+            <label>Rohstoff %<input type="number" name="w_rohstoff" value="${esc(cs.w.rohstoff)}"></label>
+            <label>Energie %<input type="number" name="w_energie" value="${esc(cs.w.energie)}"></label>
+            <label>Löhne China %<input type="number" name="w_lohn" value="${esc(cs.w.lohn)}"></label>
+            <label>Übrige Kosten, Marge %<input type="number" name="w_rest" value="${esc(cs.w.rest)}"></label>
+          </div>
+          <div class="row"><span class="${res && res.wsum !== 100 ? "error" : "series-meta"}">Summe: ${res ? res.wsum : "–"} %</span>
+            <button type="button" class="ghost" id="calc-reset">Standardwerte</button></div>
+        </form>
+      </details>
+      ${res ? `<details class="card calc-more">
+        <summary>Herleitung und Datenquellen</summary>
+        <table class="data"><thead><tr><th>Komponente</th><th>Indikator</th><th class="num">von</th><th class="num">bis</th><th class="num">Veränderung</th><th class="num">Anteil</th><th class="num">Beitrag</th></tr></thead><tbody>
+        ${res.parts.map((p) => `<tr><td>${esc(lbl[p.key])}</td><td>${esc(p.ind.s.name)}<div class="series-meta">${fmtDate(p.ind.a.d)} → ${fmtDate(p.ind.b.d)}</div></td>
+          <td class="num">${fmtNum(p.ind.a.v, decimals(p.ind.a.v))}</td><td class="num">${fmtNum(p.ind.b.v, decimals(p.ind.b.v))}</td>
+          <td class="num">${p.inverse ? `Yuan ${pp(p.ind.a.v / p.ind.b.v - 1)} %` : `${pp(p.ind.ratio - 1)} %`}</td>
+          <td class="num">${p.key === "fx" ? `${Number(cs.w.lohn) + Number(cs.w.rest)} %` : `${cs.w[p.key]} %`}</td><td class="num"><b>${pp(p.contrib)} %</b></td></tr>`).join("")}
+        <tr><td>Franken-Effekt</td><td>${esc(res.CH.s.name)}</td><td class="num">${fmtNum(res.CH.a.v, 4)}</td><td class="num">${fmtNum(res.CH.b.v, 4)}</td><td class="num">${pp(res.CH.b.v / res.CH.a.v - 1)} %</td><td class="num">100 %</td><td class="num"><b>${pp(res.chfEffect)} %</b></td></tr>
+        </tbody></table>
+        <p class="series-meta">Beitrag = Anteil × Veränderung des Indikators. Kosten in Yuan (Löhne, übrige Kosten) werden in USD teurer, wenn der Yuan aufwertet. Monatswerte gelten bis zum letzten verfügbaren Stand; die Teuerung China ist eine Jahresrate des IMF (laufendes Jahr geschätzt). Die Kostenanteile sind Annahmen, keine Herstellerkalkulation.</p>
+      </details>` : ""}`;
 
+    bindRangeBar();
+    document.querySelectorAll(".chip[data-sid]").forEach((b) => b.addEventListener("click", () => {
+      const sv = JSON.parse(localStorage.getItem("calc") || "{}"); sv.sid = b.dataset.sid; saveCalc(sv); render();
+    }));
     const form = $("#calc-form");
-    const read = () => {
-      const f = new FormData(form);
-      const ncs = { sid: f.get("sid"), from: f.get("from"), to: f.get("to"), price: f.get("price"), demand: f.get("demand"),
-        w: { rohstoff: f.get("w_rohstoff"), energie: f.get("w_energie"), lohn: f.get("w_lohn"), rest: f.get("w_rest") } };
-      saveCalc(ncs); render();
-    };
-    form.querySelectorAll("select, input").forEach((el) => el.addEventListener("change", read));
-    $("#calc-reset").addEventListener("click", () => { const c2 = calcState(); c2.w = { ...DEFAULT_W }; saveCalc(c2); render(); });
+    form.querySelectorAll("input").forEach((el) => el.addEventListener("change", () => {
+      const f = new FormData(form); const sv = JSON.parse(localStorage.getItem("calc") || "{}");
+      Object.assign(sv, { price: f.get("price"), demand: f.get("demand"),
+        w: { rohstoff: f.get("w_rohstoff"), energie: f.get("w_energie"), lohn: f.get("w_lohn"), rest: f.get("w_rest") } });
+      saveCalc(sv); state.calcOpen = true; render();
+    }));
+    if (state.calcOpen) form.closest("details").open = true;
+    $("#calc-reset").addEventListener("click", () => { const sv = JSON.parse(localStorage.getItem("calc") || "{}"); sv.w = { ...DEFAULT_W }; saveCalc(sv); state.calcOpen = true; render(); });
 
     if (res) {
-      // Wasserfall als schwebende Balken: jeder Schritt von Start bis Ende
-      const steps = [];
-      let run = 0;
-      for (const p of res.parts) { steps.push({ label: p.label, from: run, to: run + p.contrib, kind: p.contrib >= 0 ? "up" : "down" }); run += p.contrib; }
-      steps.push({ label: "Total USD", from: 0, to: res.usd, kind: "total" });
-      steps.push({ label: "Franken-Effekt", from: res.usd, to: res.chf, kind: res.chfEffect >= 0 ? "up" : "down" });
-      steps.push({ label: "Total CHF", from: 0, to: res.chf, kind: "total" });
+      // Balken je Komponente, darunter die Summen
+      const rows = [
+        ...res.parts.map((p) => ({ name: lbl[p.key], v: p.contrib, kind: p.contrib >= 0 ? "up" : "down" })),
+        { name: "Total in USD", v: res.usd, kind: "total" },
+        { name: "Franken-Effekt", v: res.chfEffect, kind: res.chfEffect >= 0 ? "up" : "down" },
+        { name: "Total in CHF", v: res.chf, kind: "total" },
+      ].reverse();
       const colors = { up: css("--up"), down: css("--down"), total: css("--accent") };
-      const data = steps.map((st, i) => ({ value: [i, st.from * 100, st.to * 100], itemStyle: { color: colors[st.kind] } }));
-      const ys = steps.flatMap((st) => [st.from * 100, st.to * 100]).concat(demand != null ? [demand * 100] : []);
       const c = echarts.init($("#calc-chart"), null, { renderer: "svg" });
       c.setOption({
         animation: false, textStyle: { fontFamily: "system-ui, sans-serif" },
-        grid: { left: 56, right: 80, top: 24, bottom: 40 },
-        tooltip: { trigger: "item", formatter: (p) => { const st = steps[p.dataIndex]; return `${esc(st.label)}: ${pp(st.kind === "total" ? st.to : st.to - st.from)} %`; } },
-        xAxis: { type: "category", data: steps.map((st) => st.label), axisLabel: { color: css("--text-secondary"), interval: 0 }, axisLine: { lineStyle: { color: css("--border") } } },
-        yAxis: { type: "value", name: "% ", min: Math.min(0, ...ys) - 1, max: Math.max(0, ...ys) + 1,
-          axisLabel: { color: css("--text-secondary"), formatter: (v) => fmtNum(v, 0) }, splitLine: { lineStyle: { color: css("--grid") } } },
-        series: [{
-          type: "custom", data, encode: { x: 0, y: [1, 2] },
-          renderItem: (params, api) => {
-            const x = api.coord([api.value(0), 0])[0];
-            const y1 = api.coord([api.value(0), api.value(1)])[1];
-            const y2 = api.coord([api.value(0), api.value(2)])[1];
-            const w = api.size([1, 0])[0] * 0.5;
-            const h = Math.max(Math.abs(y2 - y1), 2);
-            return { type: "rect", shape: { x: x - w / 2, y: Math.min(y1, y2), width: w, height: h, r: 2 }, style: api.style() };
-          },
-          markLine: { symbol: "none", silent: true, data: [{ yAxis: 0, lineStyle: { color: css("--text-secondary"), type: "solid", width: 1 }, label: { show: false } },
-            ...(demand != null ? [{ yAxis: +(demand * 100).toFixed(2), lineStyle: { color: css("--text-primary"), type: "dashed", width: 1 }, label: { formatter: "Forderung", position: "end", color: css("--text-primary") } }] : [])] },
+        grid: { left: 190, right: 80, top: 8, bottom: 24 },
+        tooltip: { trigger: "item", formatter: (p) => `${esc(p.name)}: ${pp(p.value / 100)} %` },
+        xAxis: { type: "value", axisLabel: { color: css("--text-secondary"), formatter: (v) => `${v} %` }, splitLine: { lineStyle: { color: css("--grid") } } },
+        yAxis: { type: "category", data: rows.map((r) => r.name), axisTick: { show: false }, axisLine: { lineStyle: { color: css("--border") } },
+          axisLabel: { color: css("--text-primary"), fontSize: 13, formatter: (v) => v.startsWith("Total") ? `{b|${v}}` : v, rich: { b: { fontWeight: 700, color: css("--text-primary"), fontSize: 13 } } } },
+        series: [{ type: "bar", barWidth: "55%",
+          data: rows.map((r) => ({ name: r.name, value: +(r.v * 100).toFixed(2), itemStyle: { color: colors[r.kind], borderRadius: 2 } })),
+          label: { show: true, position: "right", color: css("--text-primary"), fontWeight: 600, formatter: (p) => `${pp(p.value / 100)} %` },
+          markLine: demand != null ? { symbol: "none", silent: true, data: [{ xAxis: +(demand * 100).toFixed(2) }],
+            lineStyle: { color: css("--text-primary"), type: "dashed" }, label: { formatter: "Forderung", position: "end", color: css("--text-primary") } } : undefined,
         }],
       });
       state.charts.push(c);

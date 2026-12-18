@@ -182,3 +182,21 @@ h2 { font-size: 26px; }
 .calc-form input, .calc-form select { width: 100%; min-width: 0; }
 .print-only { display: none; }
 @media print { .print-only { display: block; margin: 0 0 8px; } }
+/* Teuerungsrechner v2 */
+.calc-pick { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 10px; }
+.calc-step { margin: 0 0 6px 2px; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { background: transparent; color: var(--text-primary); border: 1px solid var(--border); padding: 7px 14px; }
+.chip:hover { border-color: var(--text-primary); }
+.chip.on { background: var(--accent); color: var(--surface-1); border-color: var(--accent); }
+.calc-hero { display: flex; gap: 40px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 8px; }
+.kpi-xl { font-size: 48px; line-height: 1.1; font-family: var(--font-display); font-variant-numeric: tabular-nums; }
+.calc-chart { height: 320px; }
+.why { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; font-size: 13px; color: var(--text-secondary); }
+.why b { color: var(--text-primary); font-weight: 600; }
+.calc-more { margin-top: 14px; }
+.calc-more summary { font-size: 14px; color: var(--text-primary); }
+.three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 12px; }
+.four { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+@media (max-width: 700px) { .three, .four { grid-template-columns: 1fr 1fr; } }
+.calc-form { gap: 12px; }
